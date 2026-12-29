@@ -3,13 +3,15 @@
 //! and renders real-time squircle SDF refraction, RGB chromatic dispersion, Gaussian blur, and directional specular caustics.
 
 use std::cell::{Cell, RefCell};
+use std::sync::OnceLock;
 use windows::core::*;
-use windows::Win32::Foundation::{HMODULE, RECT};
+use windows::Win32::Foundation::{FreeLibrary, HMODULE, RECT};
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 
 const SHADER_SRC: &str = r#"
 cbuffer Params : register(b0) {
@@ -234,24 +236,11 @@ impl LiquidEngine {
             let ctx = ctx?;
             let dupl = output.DuplicateOutput(&device).ok()?;
 
-            let vs_blob = compile_shader(SHADER_SRC, "VSMain", "vs_5_0")?;
-            let ps_blob = compile_shader(SHADER_SRC, "PSMain", "ps_5_0")?;
+            let (vs_bytes, ps_bytes) = compiled_shaders()?;
             let mut vs = None;
-            device
-                .CreateVertexShader(
-                    std::slice::from_raw_parts(vs_blob.GetBufferPointer().cast(), vs_blob.GetBufferSize()),
-                    None,
-                    Some(&mut vs),
-                )
-                .ok()?;
+            device.CreateVertexShader(vs_bytes, None, Some(&mut vs)).ok()?;
             let mut ps = None;
-            device
-                .CreatePixelShader(
-                    std::slice::from_raw_parts(ps_blob.GetBufferPointer().cast(), ps_blob.GetBufferSize()),
-                    None,
-                    Some(&mut ps),
-                )
-                .ok()?;
+            device.CreatePixelShader(ps_bytes, None, Some(&mut ps)).ok()?;
 
             let cb_desc = D3D11_BUFFER_DESC {
                 ByteWidth: std::mem::size_of::<ShaderParams>() as u32,
@@ -360,6 +349,13 @@ impl LiquidEngine {
         *s = Vec::new();
     }
 
+    /// Also release the full-screen desktop capture texture & duplication handle when the bar is hidden.
+    pub fn release_desktop(&self) {
+        self.trim();
+        *self.desktop_tex.borrow_mut() = None;
+        *self.dupl.borrow_mut() = None;
+    }
+
     /// Render a single glass rectangle at `(x, y, w, h)` in monitor-local physical pixels,
     /// passing the premultiplied BGRA slice to `consume` without reallocating each frame.
     pub fn render_rect_with<R>(&self, x: f32, y: f32, w: u32, h: u32, radius: f32, dark: bool, p: GlassParams, consume: impl FnOnce(&[u8]) -> R) -> Option<R> {
@@ -441,6 +437,25 @@ impl LiquidEngine {
             Some(consume(&out))
         }
     }
+}
+
+fn compiled_shaders() -> Option<&'static (Vec<u8>, Vec<u8>)> {
+    static CACHE: OnceLock<Option<(Vec<u8>, Vec<u8>)>> = OnceLock::new();
+    CACHE
+        .get_or_init(|| unsafe {
+            let vs_blob = compile_shader(SHADER_SRC, "VSMain", "vs_5_0")?;
+            let ps_blob = compile_shader(SHADER_SRC, "PSMain", "ps_5_0")?;
+            let vs = std::slice::from_raw_parts(vs_blob.GetBufferPointer().cast(), vs_blob.GetBufferSize()).to_vec();
+            let ps = std::slice::from_raw_parts(ps_blob.GetBufferPointer().cast(), ps_blob.GetBufferSize()).to_vec();
+            drop(vs_blob);
+            drop(ps_blob);
+            // Unload d3dcompiler_47.dll (~4.5 MB) once bytecode is compiled.
+            if let Ok(h) = GetModuleHandleW(w!("d3dcompiler_47.dll")) {
+                let _ = FreeLibrary(h);
+            }
+            Some((vs, ps))
+        })
+        .as_ref()
 }
 
 unsafe fn compile_shader(src: &str, entry: &str, target: &str) -> Option<ID3DBlob> {

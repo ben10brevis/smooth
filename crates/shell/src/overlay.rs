@@ -761,6 +761,7 @@ impl Overlay {
         self.feel(st)?;
         if first {
             self.carry(st, motion, None, |i| self.side.shows(i).then_some(true));
+            smooth_platform::util::trim_memory();
         }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
@@ -1550,6 +1551,8 @@ impl Overlay {
                     }
                 }
             }
+        } else if let Some(eng) = &self.liquid {
+            eng.release_desktop();
         }
         let mut gone = false;
         self.leaving.retain_mut(|(s, c)| {
