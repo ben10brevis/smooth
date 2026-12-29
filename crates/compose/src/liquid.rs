@@ -145,7 +145,7 @@ pub struct GlassParams {
 
 impl Default for GlassParams {
     fn default() -> Self {
-        Self { refraction: 18.0, edge_rim: 0.95, chroma: 2.5, blur: 14.0, tint: 0.28 }
+        Self { refraction: 18.0, edge_rim: 0.95, chroma: 2.5, blur: 2.0, tint: 0.28 }
     }
 }
 
