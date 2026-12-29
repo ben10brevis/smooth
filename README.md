@@ -1,7 +1,8 @@
-<p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
 <h1 align="center">Smooth (Liquid Glass Edition)</h1>
 <p align="center">A shell for Windows 11: a floating bar of iOS-27 Liquid Water Glass islands, and one pill that grows into whatever you need.</p>
 <p align="center"><a href="https://github.com/ben10brevis/smooth/releases/latest">Download v0.6.3</a> · <a href="https://github.com/ben10brevis/smooth/releases">Releases</a> · <a href="CHANGELOG.md">What is new</a></p>
+
+![Home panel and floating bar with iOS-27 Liquid Glass](docs/images/home-liquid-glass.jpg)
 
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by Direct3D 11 and the Windows compositor. No browser engine, no background service, no account.
@@ -14,6 +15,8 @@ written in Rust, drawn by Direct3D 11 and the Windows compositor. No browser eng
 - **Real-time D3D11 + DXGI Desktop Duplication shader** (`crates/compose/src/liquid.rs`): Renders continuous-corner squircle SDF edge-lens refraction, 3D water-bevel meniscus, subtle RGB chromatic dispersion, directional top-left/bottom-right specular rims, and back-layer depth luminance across **every** Smooth surface (Floating Bar, Dynamic Pill, Start Menu, Quick Settings, Home Panel, Alt+Tab Switcher, Settings, Menus, Notifications, and Tooltips).
 - **Apple Liquid Glass controls**: Full-pill buttons, rounded cards (`20 px`), and crisp 1 px translucent glass borders (`crates/shell/src/ui.rs`).
 - **Appearance presets & live sliders**: Choose **Water Drop** (default), **Slab**, **Frosted**, or **Prism**, and tune **Refraction**, **Edge rim**, **Color split**, **Blur**, **Tint**, and **Shadows** in *Settings → Appearance*.
+
+![Settings Appearance with iOS-27 Liquid Glass controls](docs/images/settings-liquid-glass.jpg)
 
 ### Smooth-Only Notifications & Gestures
 - **Native toast suppression**: Windows 11 toast banners are suppressed by default (`only_ours = true`) and intercepted across `362..=420` DIP widths so notifications appear cleanly inside Smooth.
@@ -57,8 +60,6 @@ The text in a picture can be copied, and a link becomes a QR code for your phone
 closer look and draw on it. If you do nothing, it goes away by itself, and is in the list if you need it later.
 A finished download can wait there in the same way, if you switch that on under *Settings → Notifications*.
 
-![The clipboard list and a screenshot in the pill](docs/images/clipboard.jpg)
-
 **Start and search** open with the Windows key: apps, Steam games, programs on your desktop, settings, the tools of Windows such as
 the Device Manager, files, sums (`today + 90` too), a few words with a meaning of their own (`timer 10`, `yt lo-fi`, `gh rust`), and the web. A right click on an app pins it, runs it as administrator, shows where
 its file is, or uninstalls it. One slip of the fingers does no harm, nor does Russian typed on the English layout or the other way round.
@@ -89,8 +90,6 @@ hotspot, VPN, battery saver and muting the microphones.
 **The language of the keyboard** stands next to them as soon as you have more than one: a click opens the list, the wheel
 goes to the next. The clock can have seconds and other dates, the batteries of your Bluetooth devices can be small rings, and what
 you do not need can be hidden, all under *Settings → Islands*.
-
-![Light theme: weather, home panel and Start](docs/images/light.jpg)
 
 Colours follow the wallpaper. There is a dark and a light theme, keyboard control everywhere, names and values for screen readers,
 and no movement when Windows is told to show no animations, or when you switch them off in Smooth alone.
