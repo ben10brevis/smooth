@@ -413,9 +413,9 @@ fn timer(ui: &mut Ui, r: Rect) {
         ui.text(what, a, 12.5, 400, c.dim);
         return;
     }
-    let focus = a.cut_right(118.0);
-    let m = st.cfg.home.focus_minutes;
-    ui.button(focus, Some(g::FOCUS), &format!("{} {m}", tr("Focus")), Kind::Primary, Act::Focus);
+    let label = format!("{} {}", tr("Focus"), st.cfg.home.focus_minutes);
+    let focus = a.cut_right((ui.p.measure(&label, 13.0, 600) + 40.0).max(118.0));
+    ui.button(focus, Some(g::FOCUS), &label, Kind::Primary, Act::Focus);
     a.cut_right(8.0);
     // A time that was typed can be started without Enter too, and has more room.
     if st.drafts.get(&Field::Timer).is_some_and(|t| !t.composing() && smooth_core::quickadd::duration(&t.text).is_some()) {
