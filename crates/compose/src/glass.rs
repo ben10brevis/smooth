@@ -3,7 +3,8 @@
 //! The shape is five numbers in one property set. Springs run on those numbers inside the
 //! compositor, and everything else is an expression of them, so no part can lag behind another.
 use crate::effect::Effect;
-use crate::gfx::Gfx;
+use crate::gfx::{Gfx, Layer};
+use crate::liquid::{GlassParams, LiquidEngine};
 use smooth_motion::{Animated, Spring};
 use smooth_shapes::color::{Color, Palette};
 use smooth_shapes::{rect, Rect};
@@ -100,6 +101,7 @@ pub struct Glass {
     pub root: ContainerVisual,
     props: CompositionPropertySet,
     backdrop: SpriteVisual,
+    liquid: Layer,
     tint: SpriteVisual,
     /// Hardly a trace of white, and only while the glass is drawn anew.
     veil: SpriteVisual,
@@ -118,6 +120,8 @@ pub struct Glass {
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
+    /// Cached `(frame_seq, x, y, w, h, radius_q, dark, params)` so steady frames skip GPU readback.
+    last_liquid: RefCell<Option<(u64, i32, i32, u32, u32, i32, bool, GlassParams)>>,
 }
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
@@ -151,9 +155,11 @@ impl Glass {
         body.SetSize(Vector2 { X: overlay.0, Y: overlay.1 })?;
         body.SetClip(&c.CreateGeometricClipWithGeometry(&geo)?)?;
         let (backdrop, tint, veil) = (c.CreateSpriteVisual()?, c.CreateSpriteVisual()?, c.CreateSpriteVisual()?);
+        let liquid = gfx.layer()?;
+        liquid.visual.SetIsVisible(false)?;
         veil.SetBrush(&c.CreateColorBrushWithColor(windows::UI::Color { A: 1, R: 255, G: 255, B: 255 })?)?;
         veil.SetOpacity(0.0)?;
-        for v in [&backdrop, &tint, &veil] {
+        for v in [&backdrop, &liquid.visual, &tint, &veil] {
             v.StartAnimation(h!("Offset"), &pos3)?;
             v.StartAnimation(h!("Size"), &size)?;
             body.Children()?.InsertAtTop(v)?;
@@ -183,6 +189,7 @@ impl Glass {
             root,
             props,
             backdrop,
+            liquid,
             tint,
             veil,
             shadow,
@@ -197,6 +204,7 @@ impl Glass {
             lifted: Cell::new((0.0, 0.0)),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
+            last_liquid: RefCell::new(None),
         })
     }
 
@@ -376,6 +384,49 @@ impl Glass {
     /// it changes, even one that was made while other glass was open.
     pub fn freshen(&self) -> Result<()> {
         fade(&self.veil, Some(1.0), 0.0, Duration::from_millis(1500), Duration::ZERO)
+    }
+
+    /// Render the iOS-27 Liquid Water Glass shader for this shape using DXGI Desktop Duplication.
+    /// Skips GPU readback when both the desktop frame and the glass shape are unchanged.
+    pub fn update_liquid(&self, engine: &LiquidEngine, dark: bool, params: GlassParams) -> Result<bool> {
+        if !self.visible() || self.bare.get() {
+            if self.liquid.visual.IsVisible().unwrap_or(false) {
+                self.clear_liquid()?;
+            }
+            return Ok(false);
+        }
+        let s = self.shape(Instant::now());
+        let w = s.rect.w.round().max(0.0) as u32;
+        let h = s.rect.h.round().max(0.0) as u32;
+        if w < 2 || h < 2 {
+            return Ok(false);
+        }
+        let key = (engine.frame_seq(), s.rect.x.round() as i32, s.rect.y.round() as i32, w, h, (s.radius * 4.0).round() as i32, dark, params);
+        if self.liquid.visual.IsVisible().unwrap_or(false) && *self.last_liquid.borrow() == Some(key) {
+            return Ok(true);
+        }
+        if let Some(px) = engine.render_rect(s.rect.x, s.rect.y, w, h, s.radius, dark, params) {
+            self.liquid.paint(w as f32, h as f32, 1.0, |p| p.raw(w, h, &px))?;
+            self.liquid.stretch()?;
+            self.liquid.visual.SetIsVisible(true)?;
+            let _ = self.backdrop.SetIsVisible(false);
+            let _ = self.rim.SetIsVisible(false);
+            self.tint.SetOpacity(0.08)?;
+            *self.last_liquid.borrow_mut() = Some(key);
+            Ok(true)
+        } else {
+            self.clear_liquid()?;
+            Ok(false)
+        }
+    }
+
+    /// Clear any cached liquid shader layer (e.g., when switching to solid/power-saving mode).
+    pub fn clear_liquid(&self) -> Result<()> {
+        *self.last_liquid.borrow_mut() = None;
+        self.liquid.visual.SetIsVisible(false)?;
+        let _ = self.backdrop.SetIsVisible(true);
+        let _ = self.rim.SetIsVisible(true);
+        self.tint.SetOpacity(1.0)
     }
     /// Only what is in it can be seen, because it lies on glass that is there for several.
     pub fn bare(&self, on: bool, time: Duration) -> Result<()> {

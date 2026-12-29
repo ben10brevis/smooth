@@ -236,6 +236,9 @@ pub struct Overlay {
     panels: ContainerVisual,
     touch: Touch,
     style: GlassStyle,
+    liquid: Option<smooth_compose::liquid::LiquidEngine>,
+    liquid_dark: bool,
+    liquid_params: smooth_compose::liquid::GlassParams,
     wall: Option<Layer>,
     lens: Lens,
     thumbs: Thumbs,
@@ -329,6 +332,9 @@ impl Overlay {
             panels,
             touch,
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st), edge.inward(-1.0))?,
+            liquid: None,
+            liquid_dark: st.pal.dark,
+            liquid_params: smooth_compose::liquid::GlassParams::default(),
             wall: None,
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
@@ -432,6 +438,33 @@ impl Overlay {
             None => Backdrop::Live,
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st), self.edge.inward(-1.0))?;
+        self.liquid_dark = st.pal.dark;
+        self.liquid_params = smooth_compose::liquid::GlassParams {
+            refraction: st.cfg.look.refraction * self.scale,
+            edge_rim: st.cfg.look.edge_rim,
+            chroma: st.cfg.look.chroma * self.scale,
+            blur: st.cfg.look.blur * self.scale,
+            tint: ((st.cfg.look.tint - 0.20) * 0.80).clamp(0.05, 0.85),
+        };
+        if matches!(self.style.backdrop, Backdrop::Live) && !st.saving() && st.contrast.is_none() {
+            if self.liquid.is_none() {
+                self.liquid = smooth_compose::liquid::LiquidEngine::new(self.m.x, self.m.y);
+            }
+        } else {
+            self.liquid = None;
+            for (_, s) in &self.bar {
+                let _ = s.glass.clear_liquid();
+            }
+            for s in [&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.cargo].into_iter().flatten() {
+                let _ = s.glass.clear_liquid();
+            }
+            for (s, _) in &self.leaving {
+                let _ = s.glass.clear_liquid();
+            }
+            if let Some(b) = &self.band {
+                let _ = b.clear_liquid();
+            }
+        }
         self.feel(st)?;
         let mut done = Ok(());
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
@@ -1493,6 +1526,25 @@ impl Overlay {
             soon(s.tick(now));
         }
         soon(self.band.as_ref().and_then(|b| b.tick(now).ok().flatten()));
+        if self.side != Side::Gone && !self.kept_off {
+            if let Some(eng) = &self.liquid {
+                if eng.capture() {
+                    let (dark, params) = (self.liquid_dark, self.liquid_params);
+                    for (_, s) in &self.bar {
+                        let _ = s.glass.update_liquid(eng, dark, params);
+                    }
+                    for s in [&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.cargo].into_iter().flatten() {
+                        let _ = s.glass.update_liquid(eng, dark, params);
+                    }
+                    for (s, _) in &self.leaving {
+                        let _ = s.glass.update_liquid(eng, dark, params);
+                    }
+                    if let Some(b) = &self.band {
+                        let _ = b.update_liquid(eng, dark, params);
+                    }
+                }
+            }
+        }
         let mut gone = false;
         self.leaving.retain_mut(|(s, c)| {
             let t = s.tick(now);

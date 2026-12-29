@@ -991,7 +991,26 @@ impl App {
                 self.st.size = Some(General::size_at(v));
                 self.dirty |= topic::VIEW;
             }
-            Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
+            Slide::Tint => self.set(|c| {
+                c.look.tint = 0.3 + 0.65 * v;
+                c.look.preset = smooth_core::config::GlassPreset::Custom;
+            }),
+            Slide::Refraction => self.set(|c| {
+                c.look.refraction = (v * 45.0).round();
+                c.look.preset = smooth_core::config::GlassPreset::Custom;
+            }),
+            Slide::EdgeRim => self.set(|c| {
+                c.look.edge_rim = (v * 1.6 * 20.0).round() / 20.0;
+                c.look.preset = smooth_core::config::GlassPreset::Custom;
+            }),
+            Slide::Chroma => self.set(|c| {
+                c.look.chroma = (v * 14.0 * 2.0).round() / 2.0;
+                c.look.preset = smooth_core::config::GlassPreset::Custom;
+            }),
+            Slide::Blur => self.set(|c| {
+                c.look.blur = (v * 20.0).round();
+                c.look.preset = smooth_core::config::GlassPreset::Custom;
+            }),
             Slide::Growth => self.set(|c| c.bar.growth = ((Bar::GROWTH_MIN + (Bar::GROWTH_MAX - Bar::GROWTH_MIN) * v) * 20.0).round() / 20.0),
             Slide::Recent => self.set(|c| c.bar.recent = (Bar::RECENT_MAX as f32 * v).round() as u8),
             Slide::Shadows => self.set(|c| c.look.shadows = (v * 20.0).round() * 5.0),

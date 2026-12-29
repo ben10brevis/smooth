@@ -567,6 +567,25 @@ fn look(l: &mut List) {
             let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
             l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
         }
+        if cfg.look.glass == Glass::Live && st.look.transparency {
+            let preset_opt = |label: &'static str, p: smooth_core::config::GlassPreset| -> (&'static str, bool, Rc<dyn Fn(&mut Config)>) {
+                (tr(label), cfg.look.preset == p, Rc::new(move |c| p.apply(&mut c.look)))
+            };
+            l.pick(
+                tr("Liquid glass"),
+                tr("Refraction and edge preset"),
+                &[
+                    preset_opt("Water Drop", smooth_core::config::GlassPreset::Drop),
+                    preset_opt("Slab", smooth_core::config::GlassPreset::Slab),
+                    preset_opt("Frosted", smooth_core::config::GlassPreset::Frosted),
+                    preset_opt("Prism", smooth_core::config::GlassPreset::Prism),
+                ],
+            );
+            l.amount(tr("Refraction"), &format!("{:.0}", cfg.look.refraction), cfg.look.refraction / 45.0, Slide::Refraction);
+            l.amount(tr("Edge rim"), &format!("{:.2}", cfg.look.edge_rim), cfg.look.edge_rim / 1.6, Slide::EdgeRim);
+            l.amount(tr("Color split"), &format!("{:.1}", cfg.look.chroma), cfg.look.chroma / 14.0, Slide::Chroma);
+            l.amount(tr("Blur"), &format!("{:.0}", cfg.look.blur), cfg.look.blur / 20.0, Slide::Blur);
+        }
         l.amount(tr("Shadows"), &percent(cfg.look.shadows), cfg.look.shadows / 100.0, Slide::Shadows);
     }
     l.amount(tr("Round corners"), &percent(cfg.look.corners), cfg.look.corners / 100.0, Slide::Corners);
