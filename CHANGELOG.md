@@ -350,6 +350,7 @@ Not released yet. This is what is in so far; more is on its way.
 - Labels of the tiles in the quick settings lost their end in some languages, although there was room.
 - In several languages long descriptions in the settings were cut.
 - "This evening" is understood in every language: "Film heute Abend um 8:30" is no longer in the morning.
+- A click on a notification of Discord, and of many other programs made with Electron, leads to the chat it is about. Until now it only brought their window to the front.
 
 ## 0.6.2
 
