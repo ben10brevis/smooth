@@ -173,7 +173,7 @@ impl Motion {
     }
     /// The pill growing into a panel, an island opening.
     pub fn panel(&self) -> Option<Spring> {
-        self.spring(15.0, 0.78)
+        self.spring(16.5, 0.70)
     }
     /// Shrinking back never overshoots: a bounce on the way out reads as a glitch.
     pub fn retreat(&self) -> Option<Spring> {
@@ -181,7 +181,7 @@ impl Motion {
     }
     /// Selection rings, dragged things finding their place, icon magnification.
     pub fn follow(&self) -> Option<Spring> {
-        self.spring(22.0, 0.82)
+        self.spring(24.0, 0.72)
     }
     /// One line of a song giving way to the next: slow enough to be seen, done long before the one after it.
     pub fn verse(&self) -> (Option<Spring>, Duration) {
@@ -199,7 +199,7 @@ impl Motion {
     /// Coming over the edge of the screen. `near` is 1 at the pointer and falls to 0 far from it:
     /// what is close swings the most, so the bar looks fullest where the pointer is.
     pub fn emerge(&self, near: f32) -> Option<Spring> {
-        self.spring(23.0 + 4.0 * near, 0.78 - 0.24 * near)
+        self.spring(24.0 + 4.5 * near, 0.74 - 0.24 * near)
     }
     /// Going back over it.
     pub fn sink(&self) -> Option<Spring> {
@@ -221,7 +221,7 @@ impl Motion {
     }
     /// Something small that was let go, or has just appeared.
     pub fn bounce(&self) -> Option<Spring> {
-        self.spring(25.0, 0.42)
+        self.spring(26.0, 0.38)
     }
     /// What hangs on the pointer swings back.
     pub fn swing(&self) -> Option<Spring> {

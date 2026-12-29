@@ -529,6 +529,8 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
             // Neither shows up in Win+Tab, and "show desktop" leaves them alone.
             let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
         }
+        // Exclude the glass overlay from DXGI Desktop Duplication so the liquid glass never refracts itself.
+        let _ = SetWindowDisplayAffinity(show, WDA_EXCLUDEFROMCAPTURE);
         Ok((id(show), id(input)))
     }
 }
