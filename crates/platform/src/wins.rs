@@ -829,7 +829,8 @@ fn is_banner(h: HWND) -> bool {
     }
 }
 fn banner_wide(w: i32, dpi: u32) -> bool {
-    (w * 96 - 396 * dpi as i32).abs() <= 2 * 96
+    let dip = w * 96 / dpi.max(96) as i32;
+    (380..=420).contains(&dip)
 }
 fn put(h: HWND, x: i32, y: i32) {
     let _ = unsafe { SetWindowPos(h, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) };
@@ -891,6 +892,9 @@ pub fn watch(post: Post<Change>) {
                 Change::Moved
             }
             EVENT_OBJECT_SHOW => {
+                if (NO_BANNERS.load(Relaxed) || BANNERS.get().is_some()) && is_banner(h) {
+                    return banner(h, true);
+                }
                 match class(h).as_str() {
                     "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" => {}
                     ISLAND if is_bubble(h) => return tell(Change::Bubble(id(h))),

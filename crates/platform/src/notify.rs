@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime};
 use windows::core::*;
+use windows::Foundation::TypedEventHandler;
 use windows::Win32::Foundation::WAIT_OBJECT_0;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Com::{CoAllowSetForegroundWindow, CoCreateInstance, CLSCTX_LOCAL_SERVER};
@@ -207,6 +208,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let _ = tx.send(Cmd::Look);
     watch(tx.clone());
+    let tx_live = tx.clone();
     crate::util::thread("notifications", move || {
         let Ok(l) = UserNotificationListener::Current() else { return post(Event::Denied) };
         let allowed = |s: Result<UserNotificationListenerAccessStatus>| s.is_ok_and(|s| s == UserNotificationListenerAccessStatus::Allowed);
@@ -214,6 +216,11 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         if denied {
             post(Event::Denied);
         }
+        // Subscribe to live WinRT toast events so WhatsApp/Telegram/UWP notifications arrive before SQLite WAL flushes.
+        let _token = l.NotificationChanged(&TypedEventHandler::<UserNotificationListener, UserNotificationChangedEventArgs>::new(move |_, _| {
+            let _ = tx_live.send(Cmd::Look);
+            Ok(())
+        })).ok();
         let mut last: Vec<Note> = vec![];
         // Since when it cannot be read, and when to ask Windows instead.
         let (mut late, mut asks): (Option<Instant>, _) = (None, Asks::default());
@@ -221,6 +228,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         // The ones the user removed or cleared, kept out until Windows stops listing them.
         let mut gone: HashSet<u32> = HashSet::new();
         let (mut looks, mut before) = (Looks::default(), Instant::now());
+        let mut check_live = false;
         loop {
             // The change event only works for packaged apps, so see whether something was written. Now and then look
             // anyway: some run out.
@@ -238,7 +246,10 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                     }
                     looks.again();
                 }
-                Ok(Cmd::Look) => looks.again(),
+                Ok(Cmd::Look) => {
+                    check_live = true;
+                    looks.again();
+                }
                 Ok(Cmd::Changed) | Err(RecvTimeoutError::Timeout) => {}
                 Ok(Cmd::Stop) | Err(_) => break,
             }
@@ -259,9 +270,24 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                 looks.again();
                 continue;
             }
+            let live_now = std::mem::take(&mut check_live);
             let (ids, mut now): (Vec<u32>, Vec<Note>) = match read(&last) {
-                Some(v) => {
+                Some(mut v) => {
                     late = None;
+                    if live_now {
+                        if let Ok(list) = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join()) {
+                            let have: HashSet<u32> = v.iter().map(|n| n.id).collect();
+                            for item in (&list).into_iter() {
+                                if let Ok(id) = item.Id() {
+                                    if !have.contains(&id) && !gone.contains(&id) {
+                                        if let Ok(note) = ask(&item) {
+                                            v.push(note);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     (v.iter().map(|n| n.id).collect(), v)
                 }
                 // Windows may be busy with it.

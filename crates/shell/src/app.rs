@@ -2899,8 +2899,8 @@ impl App {
                 if !new.is_empty() {
                     self.banner.told(Instant::now());
                 }
-                // Even from an app that is muted. The banner may be a moment behind.
-                if self.st.notes.iter().any(|n| n.asks && new.contains(&n.id)) && !wins::let_banner() {
+                // Only bring back Windows' banner for interactive prompts when the user hasn't forced `only_ours`.
+                if !self.st.cfg.hides_banners() && self.st.notes.iter().any(|n| n.asks && new.contains(&n.id)) && !wins::let_banner() {
                     self.banner.asked(Instant::now());
                 }
                 // Pictures of people go when their messages do.

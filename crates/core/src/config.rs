@@ -1244,7 +1244,7 @@ impl Default for Alerts {
             quiet_shared: true,
             in_pill: true,
             card: Corner::Off,
-            only_ours: false,
+            only_ours: true,
             flashing: false,
             screen: TellOn::All,
             codes: true,
