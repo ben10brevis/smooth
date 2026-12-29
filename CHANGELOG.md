@@ -343,6 +343,27 @@ Not released yet. This is what is in so far; more is on its way.
 - The numbers of the AI limits have no gap behind them.
 - Maximised windows and the icons on the desktop no longer jump several times after the start, until the bar has the space it keeps free.
 
+## 0.6.2
+
+### Liquid Glass & Motion
+
+- **BubuOS-themed Liquid Glass shader**: Real-time D3D11 + DXGI Desktop Duplication shader with continuous-corner squircle SDF, edge normal refraction, RGB chromatic aberration, and specular top/bottom rim highlights (excluding Smooth itself from capture).
+- **Tuned palettes & springs**: Clearer dark/light glass tinting with crisp specular lips and bouncier liquid spring motion for islands, panels, and dock icons.
+
+### Notifications
+
+- **Smooth-only notifications**: Native Windows toast banners are suppressed by default (`only_ours = true`) and intercepted on `EVENT_OBJECT_SHOW` across Windows 11 toast widths so notifications appear only in Smooth.
+- **Live WhatsApp & UWP toast capture**: Subscribed to `UserNotificationListener::NotificationChanged` and merged live toast entries before SQLite WAL flushes so WhatsApp Desktop, Telegram, and UWP notifications appear immediately.
+
+### Bug Fixes & Security
+
+- **Word temp files**: Saving Word documents (`~WRD0001.tmp`) in `Downloads` no longer triggers false "finished download" notifications.
+- **HTTPS redirect & TLS hardening**: Enforced TLS 1.2/1.3, disabled cookies and automatic redirects, blocked `http://` downgrades and embedded URL credentials in `web.rs`.
+
+### Auto-Update
+
+- **Self-updater pointed to `ben10brevis/smooth`**: Smooth now checks `https://api.github.com/repos/ben10brevis/smooth/releases/latest`, verifies SHA-256 digests, and safely self-updates with automatic rollback.
+
 ## 0.6.0
 
 ### New
