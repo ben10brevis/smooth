@@ -1,17 +1,32 @@
 <p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
-<h1 align="center">Smooth</h1>
-<p align="center">A shell for Windows 11: a floating bar of glass islands, and one pill that grows into whatever you need.</p>
-<p align="center"><a href="https://github.com/fursonek/smooth/releases/latest">Download</a> · <a href="https://discord.gg/ypYdthMUR6">Discord</a> · <a href="CHANGELOG.md">What is new</a></p>
+<h1 align="center">Smooth (Liquid Glass Edition)</h1>
+<p align="center">A shell for Windows 11: a floating bar of iOS-27 Liquid Water Glass islands, and one pill that grows into whatever you need.</p>
+<p align="center"><a href="https://github.com/ben10brevis/smooth/releases/latest">Download v0.6.3</a> · <a href="https://github.com/ben10brevis/smooth/releases">Releases</a> · <a href="CHANGELOG.md">What is new</a></p>
 
-![Dark theme: quick settings, home panel and Start above the bar](docs/images/dark.jpg)
+![Home panel and floating bar with Liquid Glass](docs/images/home-liquid-glass.jpg)
 
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
-written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
+written in Rust, drawn by Direct3D 11 and the Windows compositor. No browser engine, no background service, no account.
 
-> **State: 0.6, early.** It runs, and it is careful with your taskbar, but it is young, so expect
-> rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
+> **Version 0.6.3** — Built on [fursonek/smooth](https://github.com/fursonek/smooth) with a real-time **iOS-27 Liquid Water Glass** D3D11 shader, Smooth-only live notifications, low-memory optimizations, and upstream bug fixes. `smooth --try` starts it next to the normal taskbar and changes nothing.
 
-<p align="center"><a href="https://discord.gg/ypYdthMUR6"><img src="docs/images/discord.webp" width="100%" alt="Join us on Discord: get help, show your desktop, talk to the people who build it"></a></p>
+## What is new in this fork
+
+### iOS-27 Liquid Water Glass & Apple-style UI
+- **Real-time D3D11 + DXGI Desktop Duplication shader** (`crates/compose/src/liquid.rs`): Renders continuous-corner squircle SDF edge-lens refraction, 3D water-bevel meniscus, subtle RGB chromatic dispersion, directional top-left/bottom-right specular rims, and back-layer depth luminance across **every** Smooth surface (Floating Bar, Dynamic Pill, Start Menu, Quick Settings, Home Panel, Alt+Tab Switcher, Settings, Menus, Notifications, and Tooltips).
+- **Apple Liquid Glass controls**: Full-pill buttons, rounded cards (`20 px`), and crisp 1 px translucent glass borders (`crates/shell/src/ui.rs`).
+- **Appearance presets & live sliders**: Choose **Water Drop** (default), **Slab**, **Frosted**, or **Prism**, and tune **Refraction**, **Edge rim**, **Color split**, **Blur**, **Tint**, and **Shadows** in *Settings → Appearance*.
+
+![Settings Appearance with Liquid Glass controls](docs/images/settings-liquid-glass.jpg)
+
+### Smooth-Only Notifications & Gestures
+- **Native toast suppression**: Windows 11 toast banners are suppressed by default (`only_ours = true`) and intercepted across `362..=420` DIP widths so notifications appear cleanly inside Smooth.
+- **Instant WhatsApp, Telegram & Electron capture**: Subscribes to live WinRT `UserNotificationListener::NotificationChanged` events + 500 ms polling, records tray balloon notifications, and routes Electron/Discord clicks (`Click::Named`) straight to the right chat.
+- **iOS-27 rise animations & swipe gestures**: Choose **Bloom**, **Morph**, **Elastic**, **Silk**, or **Snap** with three speeds (*Relaxed*, *Normal*, *Snappy*), and swipe notification cards left/right to dismiss or up to open.
+
+### Low-Memory & Security Hardening
+- **Minimal RAM footprint**: Releases hidden/closed `CompositionDrawingSurface` layers (`Layer::release`), reuses shader pixel scratch buffers, unloads `d3dcompiler_47.dll` after shader compilation, drops full-screen capture textures when hidden, and trims idle working-set memory once panels close.
+- **Security & updater**: Ignores Word temp files (`~WRD*.tmp`) in Downloads, enforces TLS 1.2/1.3 without `http://` downgrades in `web.rs`, and checks `ben10brevis/smooth` releases with SHA-256 verification.
 
 ## What it does
 
@@ -154,8 +169,7 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-Download `smooth.exe` from the [latest release](https://github.com/fursonek/smooth/releases/latest), or `smooth-arm64.exe` for a PC with
-an ARM processor. It is one file:
+Download `smooth.exe` from the [latest release](https://github.com/ben10brevis/smooth/releases/latest). It is one file:
 
 ```
 smooth.exe --try        beside the Windows taskbar, no keys taken
@@ -169,18 +183,15 @@ The file is not signed, so Windows may warn about it the first time. To build it
 Visual Studio C++ build tools, and run `cargo build --release`; the program is then in `target\release`.
 
 **If Microsoft Defender calls it a trojan**, first check that your file is the published one. In PowerShell, this should print the sum
-that the [release page](https://github.com/fursonek/smooth/releases) shows next to the file:
+that the [release page](https://github.com/ben10brevis/smooth/releases) shows next to the file:
 
 ```
 (Get-FileHash .\smooth.exe -Algorithm SHA256).Hash
 ```
 
-If it differs, do not run the file. If it is the same, you have the published file, and Microsoft can look at it again: send it as
+Compare it against `SHA256SUMS.txt` on the [release page](https://github.com/ben10brevis/smooth/releases). If it differs, do not run the file. If it is the same, you have the published file, and Microsoft can look at it again: send it as
 a [suspected false alarm](https://www.microsoft.com/wdsi/filesubmission), with the name Defender gave. Names that end in `!ml` come from
 machine learning and not from a known virus, but only Microsoft can take the detection back. Please leave Defender switched on.
-
-From 0.6.0 on, each release also carries a proof that GitHub built it from this source:
-`gh attestation verify smooth.exe -R fursonek/smooth`.
 
 `--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it, with everything it added elsewhere. Settings, to-dos and the rest live in
 `%LOCALAPPDATA%\Smooth`; `config.toml` can be edited by hand, and a change counts as soon as the file is saved. They are only deleted if you say so.
@@ -216,7 +227,7 @@ else talks to the network only once you switch it on:
 
 | | |
 |---|---|
-| New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
+| New versions | nothing about you or your computer, to [GitHub](https://github.com/ben10brevis/smooth/releases) |
 | Weather, and the air if you ask for it | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
