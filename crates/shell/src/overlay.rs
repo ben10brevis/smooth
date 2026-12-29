@@ -681,11 +681,14 @@ impl Overlay {
                     let held = held.is_some_and(|h| h.0 == *i);
                     let opens = matches!(s.what, What::Island(_)) && !matches!(what, What::Island(_));
                     shut |= !matches!(s.what, What::Island(_)) && matches!(what, What::Island(_));
-                    // Growing swings a little, going back does not.
-                    let spring = match panel {
-                        _ if held || unseen => None,
-                        None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
-                        _ => motion.panel(),
+                    // Growing swings a little, going back does not—even when switching straight to another island's panel.
+                    let closing_island = !opens && matches!(what, What::Island(_)) && r.w <= s.rect.w && r.h <= s.rect.h;
+                    let spring = if held || unseen {
+                        None
+                    } else if closing_island {
+                        motion.retreat()
+                    } else {
+                        motion.panel()
                     };
                     let mut update = || -> Result<()> {
                         // It is raised in any case: when painting is tried again, it counts as open already.
@@ -789,6 +792,18 @@ impl Overlay {
             (&mut self.tip, tip, grow),
         ];
         for (slot, want, anchor) in slots {
+            // Switching between panels of different islands (e.g. Pill <-> Time/Date) should pop out the old and pop in the new
+            // rather than morphing one window sideways across the bar.
+            if let (Some(s), Some(p)) = (slot.as_ref(), want.as_ref()) {
+                if s.what != p.what && panel_owner(&s.what) != panel_owner(&p.what) {
+                    let old_s = slot.take().unwrap();
+                    note(match source(&old_s.what, &self.bar) {
+                        Some(to) => old_s.fold(motion, Some(to)),
+                        None => old_s.glass.pop_out(motion.popover().mul_f32(0.8)),
+                    });
+                    self.leaving.push((old_s, None));
+                }
+            }
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {
                     let r = rect_of(&p);
