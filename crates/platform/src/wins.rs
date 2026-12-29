@@ -821,7 +821,12 @@ const BELOW: i32 = 30000;
 fn is_banner(h: HWND) -> bool {
     unsafe {
         let (mut r, mut p) = (RECT::default(), 0);
-        if class(h) != "Windows.UI.Core.CoreWindow" || GetWindowRect(h, &mut r).is_err() || !banner_wide(r.right - r.left, GetDpiForWindow(h)) {
+        let dpi = GetDpiForWindow(h);
+        if class(h) != "Windows.UI.Core.CoreWindow" || GetWindowRect(h, &mut r).is_err() || !banner_wide(r.right - r.left, dpi) {
+            return false;
+        }
+        let h_dip = (r.bottom - r.top) * 96 / dpi.max(96) as i32;
+        if h_dip > 360 {
             return false;
         }
         GetWindowThreadProcessId(h, Some(&mut p));
@@ -830,7 +835,7 @@ fn is_banner(h: HWND) -> bool {
 }
 fn banner_wide(w: i32, dpi: u32) -> bool {
     let dip = w * 96 / dpi.max(96) as i32;
-    (380..=420).contains(&dip)
+    (362..=420).contains(&dip)
 }
 fn put(h: HWND, x: i32, y: i32) {
     let _ = unsafe { SetWindowPos(h, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS) };
