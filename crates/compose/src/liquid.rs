@@ -180,6 +180,7 @@ pub struct LiquidEngine {
     cbuf: ID3D11Buffer,
     sampler: ID3D11SamplerState,
     target: RefCell<Option<TargetCache>>,
+    scratch: RefCell<Vec<u8>>,
     pub monitor_origin: (i32, i32),
 }
 
@@ -286,6 +287,7 @@ impl LiquidEngine {
                 cbuf: cbuf?,
                 sampler: sampler?,
                 target: RefCell::new(None),
+                scratch: RefCell::new(Vec::new()),
                 monitor_origin: (mon_rect.left, mon_rect.top),
             })
         }
@@ -351,9 +353,16 @@ impl LiquidEngine {
         }
     }
 
-    /// Render a single glass rectangle at `(x, y, w, h)` in monitor-local physical pixels.
-    /// Returns premultiplied BGRA pixels of size `w * h * 4`.
-    pub fn render_rect(&self, x: f32, y: f32, w: u32, h: u32, radius: f32, dark: bool, p: GlassParams) -> Option<Vec<u8>> {
+    /// Release temporary render/staging textures and heap scratch buffer when idle.
+    pub fn trim(&self) {
+        *self.target.borrow_mut() = None;
+        let mut s = self.scratch.borrow_mut();
+        *s = Vec::new();
+    }
+
+    /// Render a single glass rectangle at `(x, y, w, h)` in monitor-local physical pixels,
+    /// passing the premultiplied BGRA slice to `consume` without reallocating each frame.
+    pub fn render_rect_with<R>(&self, x: f32, y: f32, w: u32, h: u32, radius: f32, dark: bool, p: GlassParams, consume: impl FnOnce(&[u8]) -> R) -> Option<R> {
         if w == 0 || h == 0 {
             return None;
         }
@@ -419,14 +428,17 @@ impl LiquidEngine {
             self.ctx.CopyResource(&c.staging, &c.rt_tex);
             let mut read = D3D11_MAPPED_SUBRESOURCE::default();
             self.ctx.Map(&c.staging, 0, D3D11_MAP_READ, 0, Some(&mut read)).ok()?;
-            let mut out = Vec::with_capacity((w * h * 4) as usize);
             let row_bytes = (w * 4) as usize;
+            let total = row_bytes * h as usize;
+            let mut out = self.scratch.borrow_mut();
+            out.clear();
+            out.reserve(total);
             let src = read.pData.cast::<u8>();
             for row in 0..h as usize {
                 out.extend_from_slice(std::slice::from_raw_parts(src.add(row * read.RowPitch as usize), row_bytes));
             }
             self.ctx.Unmap(&c.staging, 0);
-            Some(out)
+            Some(consume(&out))
         }
     }
 }

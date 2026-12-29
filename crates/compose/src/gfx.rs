@@ -185,4 +185,12 @@ impl Layer {
     pub fn brush(&self) -> &CompositionSurfaceBrush {
         &self.brush
     }
+    /// Release the backing drawing surface when hidden or idle to free GPU/process memory.
+    pub fn release(&self) {
+        if self.surface.borrow_mut().take().is_some() {
+            self.size.set((0, 0));
+            let _ = self.brush.SetSurface(None);
+            let _ = self.visual.SetBrush(None);
+        }
+    }
 }

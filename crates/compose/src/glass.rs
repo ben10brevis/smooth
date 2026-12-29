@@ -378,6 +378,8 @@ impl Glass {
     pub fn hide(&self) -> Result<()> {
         self.visible.set(false);
         self.fade_until.set(None);
+        *self.last_liquid.borrow_mut() = None;
+        self.liquid.release();
         self.root.SetIsVisible(false)
     }
     /// Have all of it drawn again for a moment. Windows keeps the blur it has until something in front of
@@ -405,15 +407,17 @@ impl Glass {
         if self.liquid.visual.IsVisible().unwrap_or(false) && *self.last_liquid.borrow() == Some(key) {
             return Ok(true);
         }
-        if let Some(px) = engine.render_rect(s.rect.x, s.rect.y, w, h, s.radius, dark, params) {
-            self.liquid.paint(w as f32, h as f32, 1.0, |p| p.raw(w, h, &px))?;
+        if let Some(res) = engine.render_rect_with(s.rect.x, s.rect.y, w, h, s.radius, dark, params, |px| {
+            self.liquid.paint(w as f32, h as f32, 1.0, |p| p.raw(w, h, px))?;
             self.liquid.stretch()?;
             self.liquid.visual.SetIsVisible(true)?;
             let _ = self.backdrop.SetIsVisible(false);
             let _ = self.rim.SetIsVisible(false);
             self.tint.SetOpacity(0.08)?;
             *self.last_liquid.borrow_mut() = Some(key);
-            Ok(true)
+            Ok::<_, windows::core::Error>(true)
+        }) {
+            res
         } else {
             self.clear_liquid()?;
             Ok(false)
@@ -424,6 +428,7 @@ impl Glass {
     pub fn clear_liquid(&self) -> Result<()> {
         *self.last_liquid.borrow_mut() = None;
         self.liquid.visual.SetIsVisible(false)?;
+        self.liquid.release();
         let _ = self.backdrop.SetIsVisible(true);
         let _ = self.rim.SetIsVisible(true);
         self.tint.SetOpacity(1.0)

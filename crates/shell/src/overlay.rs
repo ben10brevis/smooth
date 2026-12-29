@@ -1569,6 +1569,12 @@ impl Overlay {
         });
         if gone {
             self.freshen();
+            if self.leaving.is_empty() && [&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.cargo].iter().all(|s| s.is_none()) {
+                if let Some(eng) = &self.liquid {
+                    eng.trim();
+                }
+                smooth_platform::util::trim_memory();
+            }
         }
         if self.thumbs_at.is_some_and(|t| now >= t) {
             self.thumbs_at = None;

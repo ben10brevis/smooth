@@ -757,3 +757,15 @@ mod tests {
         assert_eq!(super::sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 }
+
+/// Ask Windows to trim cold/unused pages from our working set once idle (zero CPU cost).
+pub fn trim_memory() {
+    unsafe {
+        let _ = windows::Win32::System::Memory::SetProcessWorkingSetSizeEx(
+            windows::Win32::System::Threading::GetCurrentProcess(),
+            usize::MAX,
+            usize::MAX,
+            windows::Win32::System::Memory::SETPROCESSWORKINGSETSIZEEX_FLAGS(0),
+        );
+    }
+}
