@@ -1108,6 +1108,30 @@ fn alerts(l: &mut List) {
         l.button(tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"), tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
     }
     if cfg.alerts.in_pill {
+        l.pick(
+            tr("Notification animation"),
+            tr("Entrance style when a new notification arrives"),
+            picks!(
+                cfg.alerts.anim,
+                alerts.anim;
+                tr("Bloom") => smooth_core::config::NoteAnim::Bloom,
+                tr("Morph") => smooth_core::config::NoteAnim::Morph,
+                tr("Elastic") => smooth_core::config::NoteAnim::Elastic,
+                tr("Silk") => smooth_core::config::NoteAnim::Silk,
+                tr("Snap") => smooth_core::config::NoteAnim::Snap
+            ),
+        );
+        l.pick(
+            tr("Animation speed"),
+            "",
+            picks!(
+                cfg.alerts.anim_speed,
+                alerts.anim_speed;
+                tr("Relaxed") => MotionSpeed::Relaxed,
+                tr("Normal") => MotionSpeed::Normal,
+                tr("Snappy") => MotionSpeed::Snappy
+            ),
+        );
         l.toggle(tr("Hide the banners of Windows"), tr("Except for calls, alarms and reminders, which have buttons"), cfg.alerts.only_ours, |c| c.alerts.only_ours ^= true);
         l.toggle(tr("When a window flashes"), tr("Some messengers do nothing else when somebody writes"), cfg.alerts.flashing, |c| c.alerts.flashing ^= true);
     }

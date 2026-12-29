@@ -464,6 +464,41 @@ impl Glass {
         fade(&self.root, Some(0.0), 1.0, time, Duration::ZERO)?;
         zoom(&self.root, Some(0.93), 1.0, time)
     }
+    /// iOS-style bottom-up spring rise with anisotropic scale and fade.
+    pub fn rise_in(&self, from: (f32, f32), offset_y: f32, start_scale: (f32, f32), spring: Option<Spring>, fade_time: Duration) -> Result<()> {
+        self.show()?;
+        if spring.is_none() && fade_time.is_zero() {
+            return Ok(());
+        }
+        self.root.SetCenterPoint(Vector3 { X: from.0, Y: from.1, Z: 0.0 })?;
+        fade(&self.root, Some(0.0), 1.0, fade_time, Duration::ZERO)?;
+        go(&self.root, h!("Offset.X"), Some(0.0), 0.0, spring, Duration::ZERO)?;
+        go(&self.root, h!("Offset.Y"), Some(offset_y), 0.0, spring, Duration::ZERO)?;
+        go(&self.root, h!("Scale.X"), Some(start_scale.0), 1.0, spring, Duration::ZERO)?;
+        go(&self.root, h!("Scale.Y"), Some(start_scale.1), 1.0, spring, Duration::ZERO)
+    }
+    /// Live pointer-drag offset & opacity for swipe gestures.
+    pub fn drag_offset(&self, dx: f32, dy: f32, opacity: f32) -> Result<()> {
+        put(&self.root, h!("Offset.X"), dx)?;
+        put(&self.root, h!("Offset.Y"), dy)?;
+        self.root.SetOpacity(opacity)
+    }
+    /// Spring back to rest after an incomplete swipe.
+    pub fn swipe_back(&self, spring: Option<Spring>) -> Result<()> {
+        go(&self.root, h!("Offset.X"), None, 0.0, spring, Duration::ZERO)?;
+        go(&self.root, h!("Offset.Y"), None, 0.0, spring, Duration::ZERO)?;
+        fade(&self.root, None, 1.0, Duration::from_millis(160), Duration::ZERO)
+    }
+    /// Slide away and fade out on swipe dismiss / swipe open.
+    pub fn swipe_away(&self, dx: f32, dy: f32, time: Duration) -> Result<()> {
+        if time.is_zero() || !self.visible() {
+            return self.hide();
+        }
+        self.fade_out(time)?;
+        let s = Some(Spring::new(22.0, 1.0));
+        go(&self.root, h!("Offset.X"), None, dx, s, Duration::ZERO)?;
+        go(&self.root, h!("Offset.Y"), None, dy, s, Duration::ZERO)
+    }
     pub fn pop_out(&self, time: Duration) -> Result<()> {
         if time.is_zero() || !self.visible() {
             return self.hide();

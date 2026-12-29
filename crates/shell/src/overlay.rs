@@ -836,7 +836,25 @@ impl Overlay {
                     };
                     // Alt+Tab has waited already, and somebody is waiting for it.
                     let time = if p.what == What::Switcher { motion.popover().mul_f32(0.4) } else { motion.popover() };
-                    note(s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time));
+                    if p.what == What::Note {
+                        let k = match st.cfg.alerts.anim_speed {
+                            smooth_core::config::MotionSpeed::Relaxed => 0.78,
+                            smooth_core::config::MotionSpeed::Normal => 1.0,
+                            smooth_core::config::MotionSpeed::Snappy => 1.32,
+                        };
+                        let (off_y, sc, omega, zeta) = match st.cfg.alerts.anim {
+                            smooth_core::config::NoteAnim::Bloom => (90.0, (0.78, 0.78), 18.0, 0.72),
+                            smooth_core::config::NoteAnim::Morph => (110.0, (0.42, 0.55), 21.0, 0.68),
+                            smooth_core::config::NoteAnim::Elastic => (105.0, (0.84, 0.78), 23.0, 0.58),
+                            smooth_core::config::NoteAnim::Silk => (56.0, (0.92, 0.92), 15.0, 0.88),
+                            smooth_core::config::NoteAnim::Snap => (84.0, (0.88, 0.88), 25.0, 0.76),
+                        };
+                        let sp = (!motion.reduced).then(|| smooth_motion::Spring::new(omega * k, zeta));
+                        let fade_t = if motion.reduced { Duration::ZERO } else { Duration::from_secs_f32(0.16 / k) };
+                        note(s.glass.rise_in((at.0 * self.scale, at.1 * self.scale), off_y * self.scale, sc, sp, fade_t));
+                    } else {
+                        note(s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time));
+                    }
                     *slot = Some(s);
                 }
                 (Some(_), None) => {
@@ -859,6 +877,34 @@ impl Overlay {
         }
         self.mask(st);
         failed
+    }
+
+    /// Live pointer-drag feedback on the notification card or pill toast.
+    pub fn drag_note(&self, dx: f32, dy: f32) {
+        let op = (1.0 - dx.abs() / 260.0).clamp(0.25, 1.0);
+        if let Some(s) = &self.note {
+            let _ = s.glass.drag_offset(dx * self.scale, dy * self.scale, op);
+        } else if let Some((_, s)) = self.bar.iter().find(|(i, _)| *i == Island::Pill) {
+            let _ = s.glass.drag_offset(dx * self.scale, dy * self.scale, op);
+        }
+    }
+    /// Spring the notification card / pill toast back to rest.
+    pub fn swipe_note_back(&self, motion: Motion) {
+        let sp = motion.follow();
+        if let Some(s) = &self.note {
+            let _ = s.glass.swipe_back(sp);
+        } else if let Some((_, s)) = self.bar.iter().find(|(i, _)| *i == Island::Pill) {
+            let _ = s.glass.swipe_back(sp);
+        }
+    }
+    /// Slide the notification card away when dismissed or opened via swipe.
+    pub fn swipe_note_away(&self, dx: f32, dy: f32, motion: Motion) {
+        let t = if motion.reduced { Duration::ZERO } else { Duration::from_millis(180) };
+        if let Some(s) = &self.note {
+            let _ = s.glass.swipe_away(dx * self.scale, dy * self.scale, t);
+        } else if let Some((_, s)) = self.bar.iter().find(|(i, _)| *i == Island::Pill) {
+            let _ = s.glass.swipe_back(motion.follow());
+        }
     }
 
     /// Take the settings along with the pointer, without a spring. Returns how far from the middle they are now.

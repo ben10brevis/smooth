@@ -970,6 +970,18 @@ pub struct SearchCfg {
     pub hidden: Vec<String>,
 }
 
+/// Entrance animation style for incoming notifications.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NoteAnim {
+    #[default]
+    Bloom,
+    Morph,
+    Elastic,
+    Silk,
+    Snap,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Alerts {
@@ -980,6 +992,10 @@ pub struct Alerts {
     pub in_pill: bool,
     /// On a card there instead of in the pill.
     pub card: Corner,
+    /// Incoming notification animation style.
+    pub anim: NoteAnim,
+    /// Incoming notification animation speed.
+    pub anim_speed: MotionSpeed,
     /// Keep the banners of Windows off the screen meanwhile.
     pub only_ours: bool,
     /// Tell about a window that flashes, too.
@@ -1244,6 +1260,8 @@ impl Default for Alerts {
             quiet_shared: true,
             in_pill: true,
             card: Corner::Off,
+            anim: NoteAnim::Bloom,
+            anim_speed: MotionSpeed::Normal,
             only_ours: true,
             flashing: false,
             screen: TellOn::All,

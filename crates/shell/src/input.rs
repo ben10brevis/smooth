@@ -68,6 +68,14 @@ pub enum Grab {
     Beside,
     /// The settings, taken where there is nothing to click: where the pointer was, and how far from the middle they were.
     Sheet((f32, f32), (f32, f32)),
+    /// Swiping a notification card or pill toast (left/right = dismiss, up = open).
+    Note {
+        win: isize,
+        sx: f32,
+        sy: f32,
+        dx: f32,
+        dy: f32,
+    },
 }
 
 /// Where something from another program can go when it rests on something of the bar.
@@ -222,7 +230,7 @@ impl App {
                     self.drag_pin(n, x, y);
                 }
             }
-            Grab::Press { slot, place, x: px, y: py, drag, button, .. } => {
+            Grab::Press { win, slot, place, x: px, y: py, drag, button, .. } => {
                 let far = (x - px).hypot(y - py);
                 if *button != Button::Left {
                     return;
@@ -245,6 +253,14 @@ impl App {
                         self.st.tray_drag = Some(TrayDrag { key, pinned: slot == Slot::Bar(Island::Tray), to: TrayDrop::Keep });
                         self.dirty |= topic::TRAY;
                         self.drag_tray();
+                    }
+                    (Slot::Note, None) | (Slot::Bar(Island::Pill), None) if far > 8.0 && self.st.toast.is_some() => {
+                        let (win, sx, sy, slot, place) = (*win, *px, *py, *slot, *place);
+                        let (dx, dy) = (x - sx, (y - sy).min(18.0));
+                        self.squeeze(n, slot, false);
+                        self.feel(n, slot, place, None);
+                        self.grab = Grab::Note { win, sx, sy, dx, dy };
+                        self.screens[n].drag_note(dx, dy);
                     }
                     (Slot::Bar(i), None) if far > ISLAND_DRAG && self.can_drag(n, *i) => {
                         let (i, place, from) = (*i, *place, along((*px, *py)));
@@ -293,6 +309,12 @@ impl App {
             Grab::Sheet(from, was) => {
                 let by = (was.0 + x - from.0, was.1 + y - from.1);
                 self.st.settings_at = self.screens[n].move_settings(&self.st, self.motion, by);
+            }
+            Grab::Note { win, sx, sy, .. } => {
+                let (win, sx, sy) = (*win, *sx, *sy);
+                let (dx, dy) = (x - sx, (y - sy).min(18.0));
+                self.grab = Grab::Note { win, sx, sy, dx, dy };
+                self.screens[n].drag_note(dx, dy);
             }
         }
     }
@@ -861,6 +883,22 @@ impl App {
             }
             Grab::Window => self.drop_window(),
             Grab::Tray => self.drop_tray(false),
+            Grab::Note { dx, dy, .. } => {
+                if dx.abs() > 70.0 {
+                    self.screens[n].swipe_note_away(dx.signum() * 420.0, dy, self.motion);
+                    if let Some(id) = self.st.toast.as_ref().map(|t| t.note.id) {
+                        self.act(Act::NoteDismiss(id), At { monitor, slot: Slot::Note, from: Rect::default(), x, y });
+                    }
+                    self.dirty |= topic::NOTES;
+                } else if dy < -45.0 {
+                    self.screens[n].swipe_note_away(0.0, -140.0, self.motion);
+                    if let Some(id) = self.st.toast.as_ref().map(|t| t.note.id) {
+                        self.act(Act::NoteOpen(id), At { monitor, slot: Slot::Note, from: Rect::default(), x, y });
+                    }
+                } else {
+                    self.screens[n].swipe_note_back(self.motion);
+                }
+            }
             _ => {}
         }
         // What was pressed may have taken the bar off this screen.
@@ -902,6 +940,11 @@ impl App {
             }
             Grab::Tray => self.drop_tray(true),
             Grab::Text(..) | Grab::Sheet(..) | Grab::Scroll(..) | Grab::Rim(..) | Grab::Beside => {}
+            Grab::Note { win, .. } => {
+                if let Some(n) = self.index(win) {
+                    self.screens[n].swipe_note_back(self.motion);
+                }
+            }
         }
     }
 
