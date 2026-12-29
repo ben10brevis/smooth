@@ -426,11 +426,45 @@ pub struct Switcher {
     pub same_app: bool,
 }
 
+/// BubuOS-style Liquid Glass presets.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GlassPreset {
+    #[default]
+    Drop,
+    Slab,
+    Frosted,
+    Prism,
+    Custom,
+}
+
+impl GlassPreset {
+    pub fn apply(self, look: &mut Look) {
+        look.preset = self;
+        match self {
+            GlassPreset::Drop => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (28.0, 1.15, 5.5, 4.0, 0.36),
+            GlassPreset::Slab => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (18.0, 0.90, 2.5, 8.0, 0.52),
+            GlassPreset::Frosted => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (10.0, 0.75, 1.5, 16.0, 0.62),
+            GlassPreset::Prism => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (38.0, 1.45, 12.0, 2.0, 0.32),
+            GlassPreset::Custom => {}
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Look {
     pub theme: Theme,
     pub glass: Glass,
+    pub preset: GlassPreset,
+    /// Edge refraction strength in pixels (0 – 45).
+    pub refraction: f32,
+    /// Specular rim highlight intensity (0 – 1.6).
+    pub edge_rim: f32,
+    /// Chromatic aberration / color split in pixels (0 – 14).
+    pub chroma: f32,
+    /// Backdrop blur radius in pixels (0 – 20).
+    pub blur: f32,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
     /// How dark the shadows are, in per cent. At 0 there are none.
@@ -1098,6 +1132,11 @@ impl Default for Look {
         Self {
             theme: Theme::Auto,
             glass: Glass::Live,
+            preset: GlassPreset::Drop,
+            refraction: 28.0,
+            edge_rim: 1.15,
+            chroma: 5.5,
+            blur: 4.0,
             tint: 0.62,
             shadows: 100.0,
             corners: 100.0,

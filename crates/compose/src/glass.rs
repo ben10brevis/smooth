@@ -4,7 +4,7 @@
 //! compositor, and everything else is an expression of them, so no part can lag behind another.
 use crate::effect::Effect;
 use crate::gfx::{Gfx, Layer};
-use crate::liquid::LiquidEngine;
+use crate::liquid::{GlassParams, LiquidEngine};
 use smooth_motion::{Animated, Spring};
 use smooth_shapes::color::{Color, Palette};
 use smooth_shapes::{rect, Rect};
@@ -385,7 +385,7 @@ impl Glass {
 
     /// Render the BubuOS liquid glass shader for this shape using DXGI Desktop Duplication.
     /// Falls back to standard compositor glass when capture is unavailable.
-    pub fn update_liquid(&self, engine: &LiquidEngine, dark: bool) -> Result<bool> {
+    pub fn update_liquid(&self, engine: &LiquidEngine, dark: bool, params: GlassParams) -> Result<bool> {
         if !self.visible() {
             return Ok(false);
         }
@@ -395,11 +395,11 @@ impl Glass {
         if w < 2 || h < 2 {
             return Ok(false);
         }
-        if let Some(px) = engine.render_rect(s.rect.x, s.rect.y, w, h, s.radius, dark) {
+        if let Some(px) = engine.render_rect(s.rect.x, s.rect.y, w, h, s.radius, dark, params) {
             self.liquid.paint(w as f32, h as f32, 1.0, |p| p.raw(w, h, &px))?;
             self.liquid.stretch()?;
             self.liquid.visual.SetIsVisible(true)?;
-            self.tint.SetOpacity(0.18)?;
+            self.tint.SetOpacity(0.12)?;
             Ok(true)
         } else {
             self.liquid.visual.SetIsVisible(false)?;

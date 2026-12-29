@@ -16,6 +16,7 @@ cbuffer Params : register(b0) {
     float4 uRect;    // xy = origin in desktop capture (px), zw = glass size (px)
     float4 uScreen;  // xy = capture texture size (px), z = cornerRadius (px), w = dark (1.0 = dark, 0.0 = light)
     float4 uGlass;   // x = refraction (px), y = chromaticSplit (px), z = blur (px), w = rimStrength
+    float4 uTint;    // x = tintOpacity
 };
 
 Texture2D<float4> gDesktop : register(t0);
@@ -92,7 +93,7 @@ float4 PSMain(VSOut i) : SV_Target {
     float2 invScreen = 1.0 / max(uScreen.xy, float2(1.0, 1.0));
     float2 baseUv = (uRect.xy + i.uv * size) * invScreen;
 
-    float lens = exp(-edgeDist / 16.0);
+    float lens = exp(-edgeDist / 18.0);
     float2 off = nrm * (uGlass.x * lens) * invScreen;
     float2 ca  = nrm * (uGlass.y * lens) * invScreen;
 
@@ -101,23 +102,39 @@ float4 PSMain(VSOut i) : SV_Target {
     float cb = SampleBlur(baseUv + off - ca, uGlass.z, invScreen).b;
     float3 refr = float3(cr, cg, cb);
 
-    // BubuOS KitFill: vivid color preservation + dark/light dock tint
+    // BubuOS KitFill: vivid color preservation + customizable tint opacity
     float l0 = Lum(refr);
-    refr = saturate(mix(float3(l0, l0, l0), refr, 1.38));
-    float3 darkFill = max(lerp(refr, SetLum(refr, 0.24), 0.45), 0.075);
-    float3 lightFill = saturate(l0 * 0.726 + 0.160 + (refr - l0) * 1.25);
+    refr = saturate(lerp(float3(l0, l0, l0), refr, 1.45));
+    float tintA = saturate(uTint.x);
+    float3 darkFill = lerp(refr, max(SetLum(refr, 0.16), 0.06), tintA);
+    float3 lightFill = lerp(refr, saturate(l0 * 0.726 + 0.180 + (refr - l0) * 1.25), tintA);
     float3 glass = lerp(lightFill, darkFill, uScreen.w);
 
     // BubuOS KitInner: crisp top & bottom specular lip highlights + hairline rim
     float topLip = exp(-abs(edgeDist - 1.5) * 0.85) * clamp(-nrm.y * 0.5 + 0.5, 0.15, 1.0);
     float botLip = exp(-abs(edgeDist - 1.5) * 0.85) * clamp( nrm.y * 0.5 + 0.5, 0.15, 1.0);
-    float hairline = smoothstep(-2.0, -0.1, sd) * 0.34;
-    glass += (topLip * 0.44 + botLip * 0.26 + hairline) * uGlass.w;
+    float hairline = smoothstep(-2.2, -0.1, sd) * 0.38;
+    glass += (topLip * 0.45 + botLip * 0.28 + hairline) * uGlass.w;
 
     glass = saturate(glass);
     return float4(glass * aa, aa);
 }
 "#;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GlassParams {
+    pub refraction: f32,
+    pub edge_rim: f32,
+    pub chroma: f32,
+    pub blur: f32,
+    pub tint: f32,
+}
+
+impl Default for GlassParams {
+    fn default() -> Self {
+        Self { refraction: 28.0, edge_rim: 1.15, chroma: 5.5, blur: 4.0, tint: 0.25 }
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -125,6 +142,7 @@ struct ShaderParams {
     rect: [f32; 4],
     screen: [f32; 4],
     glass: [f32; 4],
+    tint: [f32; 4],
 }
 
 struct TargetCache {
@@ -313,7 +331,7 @@ impl LiquidEngine {
 
     /// Render a single glass rectangle at `(x, y, w, h)` in monitor-local physical pixels.
     /// Returns premultiplied BGRA pixels of size `w * h * 4`.
-    pub fn render_rect(&self, x: f32, y: f32, w: u32, h: u32, radius: f32, dark: bool) -> Option<Vec<u8>> {
+    pub fn render_rect(&self, x: f32, y: f32, w: u32, h: u32, radius: f32, dark: bool, p: GlassParams) -> Option<Vec<u8>> {
         if w == 0 || h == 0 {
             return None;
         }
@@ -356,7 +374,8 @@ impl LiquidEngine {
             let params = ShaderParams {
                 rect: [x, y, w as f32, h as f32],
                 screen: [*sw as f32, *sh as f32, radius, if dark { 1.0 } else { 0.0 }],
-                glass: [18.0, 3.5, 6.0, 1.0],
+                glass: [p.refraction, p.chroma, p.blur, p.edge_rim],
+                tint: [p.tint, 0.0, 0.0, 0.0],
             };
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             self.ctx.Map(&self.cbuf, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).ok()?;
