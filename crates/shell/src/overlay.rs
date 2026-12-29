@@ -682,9 +682,15 @@ impl Overlay {
                     let opens = matches!(s.what, What::Island(_)) && !matches!(what, What::Island(_));
                     shut |= !matches!(s.what, What::Island(_)) && matches!(what, What::Island(_));
                     // Growing swings a little, going back does not.
+                    let switching_pill_status = matches!(
+                        (&s.what, panel.as_ref().map(|p| &p.what)),
+                        (What::Home, Some(What::Calendar | What::Quick(_)))
+                            | (What::Calendar | What::Quick(_), Some(What::Home))
+                    ) && matches!(what, What::Island(_));
                     let spring = match panel {
                         _ if held || unseen => None,
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
+                        _ if switching_pill_status && r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };
                     let mut update = || -> Result<()> {
