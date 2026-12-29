@@ -3124,9 +3124,17 @@ impl App {
             tray::Event::Balloon { hwnd, title, body, icon } => {
                 // Its icon may be one from before we started, which nobody told us about.
                 let id = self.st.app_of(util::process_path(tray::window_pid(hwnd)).unwrap_or_default());
-                if !self.st.cfg.alerts.muted.contains(&id) {
-                    let app = self.st.app_name(&id);
-                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, click: None, source: None, tray: icon, asks: false });
+                if !self.st.cfg.alerts.muted.contains(&id) && (!title.is_empty() || !body.is_empty()) {
+                    let mut app = self.st.app_name(&id);
+                    if app.is_empty() {
+                        app = icon.as_ref().map(|i| i.tip.clone()).filter(|s| !s.is_empty()).unwrap_or_else(|| "App".into());
+                    }
+                    let note = notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, click: None, source: None, tray: icon, asks: false };
+                    if !self.st.notes.iter().any(|existing| self.st.same_message(&note, existing)) {
+                        self.st.notes.insert(0, note.clone());
+                        self.dirty |= topic::NOTES;
+                    }
+                    self.toast(note);
                 }
             }
         }
