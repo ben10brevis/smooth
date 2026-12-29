@@ -3,8 +3,6 @@
 <p align="center">A shell for Windows 11: a floating bar of iOS-27 Liquid Water Glass islands, and one pill that grows into whatever you need.</p>
 <p align="center"><a href="https://github.com/ben10brevis/smooth/releases/latest">Download v0.6.3</a> · <a href="https://github.com/ben10brevis/smooth/releases">Releases</a> · <a href="CHANGELOG.md">What is new</a></p>
 
-![Home panel and floating bar with Liquid Glass](docs/images/home-liquid-glass.jpg)
-
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by Direct3D 11 and the Windows compositor. No browser engine, no background service, no account.
 
@@ -16,8 +14,6 @@ written in Rust, drawn by Direct3D 11 and the Windows compositor. No browser eng
 - **Real-time D3D11 + DXGI Desktop Duplication shader** (`crates/compose/src/liquid.rs`): Renders continuous-corner squircle SDF edge-lens refraction, 3D water-bevel meniscus, subtle RGB chromatic dispersion, directional top-left/bottom-right specular rims, and back-layer depth luminance across **every** Smooth surface (Floating Bar, Dynamic Pill, Start Menu, Quick Settings, Home Panel, Alt+Tab Switcher, Settings, Menus, Notifications, and Tooltips).
 - **Apple Liquid Glass controls**: Full-pill buttons, rounded cards (`20 px`), and crisp 1 px translucent glass borders (`crates/shell/src/ui.rs`).
 - **Appearance presets & live sliders**: Choose **Water Drop** (default), **Slab**, **Frosted**, or **Prism**, and tune **Refraction**, **Edge rim**, **Color split**, **Blur**, **Tint**, and **Shadows** in *Settings → Appearance*.
-
-![Settings Appearance with Liquid Glass controls](docs/images/settings-liquid-glass.jpg)
 
 ### Smooth-Only Notifications & Gestures
 - **Native toast suppression**: Windows 11 toast banners are suppressed by default (`only_ours = true`) and intercepted across `362..=420` DIP widths so notifications appear cleanly inside Smooth.
