@@ -344,6 +344,8 @@ Not released yet. This is what is in so far; more is on its way.
 - Comments inside a notification are no longer shown as its text.
 - The numbers of the AI limits have no gap behind them.
 - Maximised windows and the icons on the desktop no longer jump several times after the start, until the bar has the space it keeps free.
+- Volume keys together with Ctrl, Shift or Alt reach the programs that have them as a shortcut again.
+- Buttons and icons in a panel say their names again when the pointer rests on them.
 
 ## 0.6.2
 
