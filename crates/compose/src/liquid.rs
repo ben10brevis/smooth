@@ -110,13 +110,15 @@ float4 PSMain(VSOut i) : SV_Target {
     float cb = SampleBlur(baseUv + off - ca, uGlass.z, invScreen).b;
     float3 refr = float3(cr, cg, cb);
 
-    // True frosted overlay separation so panels float above the wallpaper instead of merging
+    // Back layer: frosted overlay separation + vertical depth gradient + inner ambient luminance
     float l0 = Lum(refr);
-    refr = saturate(lerp(float3(l0, l0, l0), refr, 1.24));
+    refr = saturate(lerp(float3(l0, l0, l0), refr, 1.30));
     float tintA = saturate(uTint.x);
-    float3 darkBase = max(SetLum(refr, lerp(l0, 0.24, 0.65)), 0.11) + float3(0.055, 0.06, 0.075);
-    float3 darkFill = lerp(refr * 0.72 + 0.06, darkBase, clamp(tintA + 0.22, 0.35, 0.92));
-    float3 lightFill = lerp(refr, saturate(l0 * 0.55 + 0.36 + (refr - l0) * 1.15), clamp(tintA + 0.18, 0.35, 0.92));
+    float depthGrad = lerp(0.035, -0.025, i.uv.y);
+    float innerGlow = smoothstep(bevelW * 2.4, 0.0, edgeDist) * 0.045;
+    float3 darkBase = max(SetLum(refr, lerp(l0, 0.22, 0.68)), 0.095) + float3(0.045, 0.052, 0.070);
+    float3 darkFill = lerp(refr * 0.68 + 0.055, darkBase, clamp(tintA + 0.26, 0.40, 0.94)) + depthGrad + innerGlow;
+    float3 lightFill = lerp(refr, saturate(l0 * 0.52 + 0.38 + (refr - l0) * 1.18), clamp(tintA + 0.20, 0.38, 0.92)) + depthGrad * 0.8 + innerGlow;
     float3 glass = lerp(lightFill, darkFill, uScreen.w);
 
     // 3D bevel thickness shading + dual directional specular rim
