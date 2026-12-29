@@ -267,6 +267,11 @@ edge, which one can choose; the windows hear of a new one only when the slider i
 Explorer does not always say so when it drops the strip, so the look every two seconds (see *Hiding*) compares the work area too, and asks for
 a new strip up to five times in a row.
 
+Windows takes what is maximised along to the new room, but not every time: we have seen it leave all of them where they were, with a gap at the
+edge or under the bar. So once the room has changed, on the way out, too, and by the guard after a crash, whatever has not followed is moved by
+as much as each side of the room has (`layout::follow_room`). Only a window that filled the old room exactly is touched, and none that is full
+screen.
+
 A bar can lie on one strip of glass from side to side, always or while a window fills the screen. The strip is exactly as high as what is
 reserved, so no line of the desktop shows between it and a maximised window. The islands on it give up glass, shadow and rim of their own
 (`Glass::bare`) and move to the middle of the strip; a panel that grows out of one has them back while it is open. Next to something full screen

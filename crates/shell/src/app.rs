@@ -68,6 +68,8 @@ pub enum Tick {
     /// Is anything covering a screen?
     Look,
     Cover,
+    /// The room for windows has changed.
+    Rooms,
     /// The pointer has rested on the preview of a window.
     Peek,
     Tip,
@@ -335,6 +337,7 @@ pub struct App {
     xbox: bool,
     /// The taskbar of Explorer that knows of us.
     explorer: isize,
+    rooms: taskbar::Rooms,
     visible: bool,
     /// How often the computer was measured since the numbers came into view.
     looks: u32,
@@ -517,6 +520,7 @@ impl App {
             game: false,
             xbox: false,
             explorer: taskbar::main_bar(),
+            rooms: taskbar::Rooms::now(),
             visible: true,
             looks: 0,
             listening: None,
@@ -1126,6 +1130,9 @@ impl App {
                 self.look_around();
             }
             Tick::Display => self.rebuild(),
+            // Not while Explorer still has a screen to go.
+            Tick::Rooms if !taskbar::calm(Duration::from_millis(100)) => self.after(Tick::Rooms, 100),
+            Tick::Rooms => self.rooms.follow(),
             Tick::Trim => {
                 if self.shown.panel.is_none() {
                     self.thin_out();
@@ -1192,6 +1199,10 @@ impl App {
                 // SPI_SETDESKWALLPAPER
                 if what == 0x14 {
                     self.wallpaper();
+                }
+                // SPI_SETWORKAREA
+                if what == 0x2F && !self.run.trial {
+                    self.later(Tick::Rooms, 200);
                 }
                 let dark = util::all_dark();
                 if std::mem::replace(&mut self.st.all_dark, dark) != dark {
@@ -3598,6 +3609,7 @@ impl App {
         self.screens.clear();
         if !self.run.trial {
             taskbar::give_back(Duration::from_secs(2));
+            self.rooms.clone().follow_soon();
         }
     }
 

@@ -269,6 +269,8 @@ Not released yet. This is what is in so far; more is on its way.
 - Two apps with the same launcher no longer share a button, and a pinned app no longer gets a second one when it is opened.
 - With a hidden bar at the top, the close button of a maximized window can be clicked again.
 - Maximized windows no longer end up below the bar after Explorer was restarted.
+- Windows that are maximized already always follow when Smooth starts or ends and when the bar moves to another edge. At times Windows left them
+  as they were: with a gap at the edge, or under the bar.
 - Panels and menus open where their island is going to be, not where it was a moment ago.
 - After a menu of the bar closes you can go on typing in the window you were in, and a click on an app brings its window back also when it was
   minimized a moment ago.
