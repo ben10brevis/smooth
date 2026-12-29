@@ -93,6 +93,8 @@ pub enum Tick {
     Banner,
     /// What is being dragged hangs straight again.
     Level,
+    /// A list has stopped, so readers of the screen can be told where everything is now.
+    Rested,
     Reveal,
     /// A finger has rested long enough to mean the right button.
     Hold,
@@ -970,6 +972,7 @@ impl App {
                 }
             }
             Tick::Level => self.level(),
+            Tick::Rested => crate::uia::publish(self),
             Tick::Windows => {
                 self.windows();
                 self.look_around();
