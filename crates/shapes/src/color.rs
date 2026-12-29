@@ -175,26 +175,24 @@ impl Palette {
         let strength = strength.clamp(0.3, 0.95);
         let on_accent = if accent.contrast(rgb(0x101014)) >= accent.contrast(Color::WHITE) { rgb(0x101014) } else { Color::WHITE };
         if dark {
-            let base = Color::from_hsl(h, 0.18, 0.085);
-            let deep = Color::from_hsl(h, 0.22, 0.06);
-            // BubuOS-style clearer liquid glass: let refracted colors shine through with crisp specular lips.
-            let glass_a = (strength * 0.58).clamp(0.22, 0.78);
+            let base = Color::from_hsl(h, 0.16, 0.075);
+            let deep = Color::from_hsl(h, 0.20, 0.055);
             Self {
                 dark,
                 text: rgb(0xf6f6f8),
-                dim: Color::WHITE.alpha(0.70),
-                faint: Color::WHITE.alpha(0.50),
-                card: Color::WHITE.alpha(0.08),
-                track: Color::WHITE.alpha(0.14),
-                well: Color::WHITE.alpha(0.075),
-                raised: Color::WHITE.alpha(0.20),
-                glow: Color::WHITE.alpha(0.08),
-                line: Color::WHITE.alpha(0.12),
+                dim: Color::WHITE.alpha(0.66),
+                faint: Color::WHITE.alpha(0.48),
+                card: Color::WHITE.alpha(0.065),
+                track: Color::WHITE.alpha(0.12),
+                well: Color::WHITE.alpha(0.065),
+                raised: Color::WHITE.alpha(0.17),
+                glow: Color::WHITE.alpha(0.065),
+                line: Color::WHITE.alpha(0.09),
                 accent,
                 on_accent,
-                tint: (base.alpha(glass_a), deep.alpha((glass_a + 0.08).min(0.86))),
+                tint: (base.alpha(strength), deep.alpha((strength + 0.08).min(0.97))),
                 solid: Color::from_hsl(h, 0.10, 0.09),
-                rim: (Color::WHITE.alpha(0.38), Color::WHITE.alpha(0.18)),
+                rim: (Color::WHITE.alpha(0.16), Color::WHITE.alpha(0.048)),
                 edge: None,
                 good: rgb(0x4ade80),
                 warn: rgb(0xfbbf24),
@@ -202,7 +200,7 @@ impl Palette {
             }
         } else {
             // White glass needs more body than black, or a dark wallpaper makes it look dirty.
-            let strength = 1.0 - (1.0 - strength) * 0.50;
+            let strength = 1.0 - (1.0 - strength) * 0.62;
             let base = Color::from_hsl(h, 0.30, 0.97);
             let mut accent = accent;
             while accent.contrast(Color::WHITE) < 4.5 {
@@ -213,17 +211,17 @@ impl Palette {
                 text: rgb(0x16161a),
                 dim: Color::BLACK.alpha(0.68),
                 faint: Color::BLACK.alpha(0.56),
-                card: Color::WHITE.alpha(0.52),
+                card: Color::WHITE.alpha(0.46),
                 track: Color::BLACK.alpha(0.08),
                 well: Color::BLACK.alpha(0.055),
-                raised: Color::WHITE.alpha(0.90),
-                glow: Color::BLACK.alpha(0.05),
-                line: Color::BLACK.alpha(0.09),
+                raised: Color::WHITE.alpha(0.88),
+                glow: Color::BLACK.alpha(0.045),
+                line: Color::BLACK.alpha(0.08),
                 accent,
                 on_accent: Color::WHITE,
-                tint: (base.alpha(strength * 0.78), base.mix(Color::from_hsl(h, 0.35, 0.9), 0.6).alpha((strength * 0.84).min(0.94))),
+                tint: (base.alpha(strength), base.mix(Color::from_hsl(h, 0.35, 0.9), 0.6).alpha((strength + 0.06).min(0.97))),
                 solid: Color::from_hsl(h, 0.16, 0.95),
-                rim: (Color::WHITE.alpha(0.85), Color::WHITE.alpha(0.36)),
+                rim: (Color::WHITE.alpha(0.7), Color::WHITE.alpha(0.21)),
                 edge: None,
                 good: rgb(0x16a34a),
                 warn: rgb(0xb45309),

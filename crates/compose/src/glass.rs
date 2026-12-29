@@ -3,8 +3,7 @@
 //! The shape is five numbers in one property set. Springs run on those numbers inside the
 //! compositor, and everything else is an expression of them, so no part can lag behind another.
 use crate::effect::Effect;
-use crate::gfx::{Gfx, Layer};
-use crate::liquid::{GlassParams, LiquidEngine};
+use crate::gfx::Gfx;
 use smooth_motion::{Animated, Spring};
 use smooth_shapes::color::{Color, Palette};
 use smooth_shapes::{rect, Rect};
@@ -101,7 +100,6 @@ pub struct Glass {
     pub root: ContainerVisual,
     props: CompositionPropertySet,
     backdrop: SpriteVisual,
-    liquid: Layer,
     tint: SpriteVisual,
     /// Hardly a trace of white, and only while the glass is drawn anew.
     veil: SpriteVisual,
@@ -153,11 +151,9 @@ impl Glass {
         body.SetSize(Vector2 { X: overlay.0, Y: overlay.1 })?;
         body.SetClip(&c.CreateGeometricClipWithGeometry(&geo)?)?;
         let (backdrop, tint, veil) = (c.CreateSpriteVisual()?, c.CreateSpriteVisual()?, c.CreateSpriteVisual()?);
-        let liquid = gfx.layer()?;
-        liquid.visual.SetIsVisible(false)?;
         veil.SetBrush(&c.CreateColorBrushWithColor(windows::UI::Color { A: 1, R: 255, G: 255, B: 255 })?)?;
         veil.SetOpacity(0.0)?;
-        for v in [&backdrop, &liquid.visual, &tint, &veil] {
+        for v in [&backdrop, &tint, &veil] {
             v.StartAnimation(h!("Offset"), &pos3)?;
             v.StartAnimation(h!("Size"), &size)?;
             body.Children()?.InsertAtTop(v)?;
@@ -187,7 +183,6 @@ impl Glass {
             root,
             props,
             backdrop,
-            liquid,
             tint,
             veil,
             shadow,
@@ -381,40 +376,6 @@ impl Glass {
     /// it changes, even one that was made while other glass was open.
     pub fn freshen(&self) -> Result<()> {
         fade(&self.veil, Some(1.0), 0.0, Duration::from_millis(1500), Duration::ZERO)
-    }
-
-    /// Render the BubuOS liquid glass shader for this shape using DXGI Desktop Duplication.
-    /// Falls back to standard compositor glass when capture is unavailable.
-    pub fn update_liquid(&self, engine: &LiquidEngine, dark: bool, params: GlassParams) -> Result<bool> {
-        if !self.visible() {
-            return Ok(false);
-        }
-        let s = self.shape(Instant::now());
-        let w = s.rect.w.round().max(0.0) as u32;
-        let h = s.rect.h.round().max(0.0) as u32;
-        if w < 2 || h < 2 {
-            return Ok(false);
-        }
-        if let Some(px) = engine.render_rect(s.rect.x, s.rect.y, w, h, s.radius, dark, params) {
-            self.liquid.paint(w as f32, h as f32, 1.0, |p| p.raw(w, h, &px))?;
-            self.liquid.stretch()?;
-            self.liquid.visual.SetIsVisible(true)?;
-            let _ = self.rim.SetIsVisible(false);
-            self.tint.SetOpacity(0.10)?;
-            Ok(true)
-        } else {
-            self.liquid.visual.SetIsVisible(false)?;
-            let _ = self.rim.SetIsVisible(true);
-            self.tint.SetOpacity(1.0)?;
-            Ok(false)
-        }
-    }
-
-    /// Clear any cached liquid shader layer (e.g., when switching to solid/power-saving mode).
-    pub fn clear_liquid(&self) -> Result<()> {
-        self.liquid.visual.SetIsVisible(false)?;
-        let _ = self.rim.SetIsVisible(true);
-        self.tint.SetOpacity(1.0)
     }
     /// Only what is in it can be seen, because it lies on glass that is there for several.
     pub fn bare(&self, on: bool, time: Duration) -> Result<()> {
