@@ -300,7 +300,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         h
     }
     pub fn card(&self, r: Rect) {
-        self.plate(r, 16.0, self.c.card);
+        self.plate(r, 20.0, self.c.card);
     }
     /// A shape with a faint fill: a card, a field, a key.
     pub fn plate(&self, r: Rect, radius: f32, col: Color) {
@@ -351,7 +351,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             Kind::Normal => (self.c.track, self.c.text),
             Kind::Quiet => (Color::BLACK.alpha(0.0), self.c.dim),
         };
-        let q = (r.h / 2.0).min(14.0);
+        let q = r.h / 2.0;
         if kind == Kind::Normal {
             self.plate(r, q, bg);
         } else {
@@ -424,7 +424,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     pub fn field(&mut self, r: Rect, f: Field, placeholder: &str, glyph: Option<char>, size: f32) {
         let on = self.st.field == Some(f);
-        let q = (r.h / 2.0).min(14.0);
+        let q = r.h / 2.0;
         self.plate(r, q, if on { self.c.raised } else { self.c.well });
         if on && self.c.edge.is_some() {
             self.chosen(r, q, 0.0);
@@ -552,7 +552,17 @@ fn plate(p: &Painter, c: &Palette, r: Rect, radius: f32, col: Color) {
             p.fill(r, radius, c.solid);
             p.stroke(r, radius, 1.0, e);
         }
-        None => p.fill(r, radius, col),
+        None => {
+            p.fill(r, radius, col);
+            if r.w > 8.0 && r.h > 8.0 {
+                p.stroke(
+                    r.inset(0.5, 0.5),
+                    (radius - 0.5).max(0.0),
+                    1.0,
+                    Color::WHITE.alpha(if c.dark { 0.16 } else { 0.45 }),
+                );
+            }
+        }
     }
 }
 

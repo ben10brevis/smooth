@@ -125,10 +125,10 @@ float4 PSMain(VSOut i) : SV_Target {
     float diagTop = saturate(dot(nrm, normalize(float2(-0.7, -0.7))) * 0.5 + 0.5);
     float diagBot = saturate(dot(nrm, normalize(float2(0.7, 0.7))) * 0.5 + 0.5);
     float innerMeniscus = smoothstep(0.0, 0.55, bevelT) * (1.0 - smoothstep(0.65, 1.0, bevelT));
-    float bevelLight = innerMeniscus * (0.04 + 0.14 * diagTop + 0.06 * diagBot) * uGlass.w;
-    float bevelDepth = smoothstep(0.15, 0.55, bevelT) * (1.0 - bevelT) * 0.09;
-    float spec = exp(-abs(edgeDist - 1.2) * 1.15) * (0.08 + 0.28 * pow(diagTop, 2.0) + 0.12 * pow(diagBot, 2.0));
-    float hairline = smoothstep(-1.5, -0.1, sd) * 0.22;
+    float bevelLight = innerMeniscus * (0.05 + 0.18 * diagTop + 0.08 * diagBot) * uGlass.w;
+    float bevelDepth = smoothstep(0.15, 0.55, bevelT) * (1.0 - bevelT) * 0.08;
+    float spec = exp(-abs(edgeDist - 1.1) * 1.1) * (0.12 + 0.36 * pow(diagTop, 2.0) + 0.16 * pow(diagBot, 2.0));
+    float hairline = smoothstep(-1.6, -0.1, sd) * 0.32;
     glass = glass - bevelDepth + bevelLight + (spec + hairline) * uGlass.w;
 
     glass = saturate(glass);
