@@ -98,8 +98,10 @@ float4 PSMain(VSOut i) : SV_Target {
     float2 invScreen = 1.0 / max(uScreen.xy, float2(1.0, 1.0));
     float2 baseUv = (uRect.xy + i.uv * size) * invScreen;
 
-    // Water-lens edge refraction + subtle RGB chromatic dispersion
-    float lens = exp(-edgeDist / 16.0);
+    // Thick 3D water-bevel / glass meniscus (matches iOS-27 raised glass cards)
+    float bevelW = clamp(min(halfSize.x, halfSize.y) * 0.24, 10.0, 22.0);
+    float bevelT = saturate(1.0 - edgeDist / bevelW);
+    float lens = pow(bevelT, 2.1);
     float2 off = nrm * (uGlass.x * lens) * invScreen;
     float2 ca  = nrm * (uGlass.y * 0.45 * lens) * invScreen;
 
@@ -108,20 +110,24 @@ float4 PSMain(VSOut i) : SV_Target {
     float cb = SampleBlur(baseUv + off - ca, uGlass.z, invScreen).b;
     float3 refr = float3(cr, cg, cb);
 
-    // iOS-27 vibrant translucent water-glass tint (readable foreground, zero muddy darks)
+    // True frosted overlay separation so panels float above the wallpaper instead of merging
     float l0 = Lum(refr);
-    refr = saturate(lerp(float3(l0, l0, l0), refr, 1.32));
+    refr = saturate(lerp(float3(l0, l0, l0), refr, 1.24));
     float tintA = saturate(uTint.x);
-    float3 darkFill = lerp(refr, max(SetLum(refr, 0.22), 0.10) + float3(0.03, 0.045, 0.07), tintA);
-    float3 lightFill = lerp(refr, saturate(l0 * 0.72 + 0.22 + (refr - l0) * 1.22), tintA);
+    float3 darkBase = max(SetLum(refr, lerp(l0, 0.24, 0.65)), 0.11) + float3(0.055, 0.06, 0.075);
+    float3 darkFill = lerp(refr * 0.72 + 0.06, darkBase, clamp(tintA + 0.22, 0.35, 0.92));
+    float3 lightFill = lerp(refr, saturate(l0 * 0.55 + 0.36 + (refr - l0) * 1.15), clamp(tintA + 0.18, 0.35, 0.92));
     float3 glass = lerp(lightFill, darkFill, uScreen.w);
 
-    // Directional specular rim & water caustic catchlight
+    // 3D bevel thickness shading + dual directional specular rim
     float diagTop = saturate(dot(nrm, normalize(float2(-0.7, -0.7))) * 0.5 + 0.5);
     float diagBot = saturate(dot(nrm, normalize(float2(0.7, 0.7))) * 0.5 + 0.5);
-    float spec = exp(-abs(edgeDist - 1.0) * 1.3) * (0.06 + 0.22 * pow(diagTop, 2.0) + 0.08 * pow(diagBot, 2.0));
-    float hairline = smoothstep(-1.4, -0.1, sd) * 0.12;
-    glass += (spec + hairline) * uGlass.w;
+    float innerMeniscus = smoothstep(0.0, 0.55, bevelT) * (1.0 - smoothstep(0.65, 1.0, bevelT));
+    float bevelLight = innerMeniscus * (0.04 + 0.14 * diagTop + 0.06 * diagBot) * uGlass.w;
+    float bevelDepth = smoothstep(0.15, 0.55, bevelT) * (1.0 - bevelT) * 0.09;
+    float spec = exp(-abs(edgeDist - 1.2) * 1.15) * (0.08 + 0.28 * pow(diagTop, 2.0) + 0.12 * pow(diagBot, 2.0));
+    float hairline = smoothstep(-1.5, -0.1, sd) * 0.22;
+    glass = glass - bevelDepth + bevelLight + (spec + hairline) * uGlass.w;
 
     glass = saturate(glass);
     return float4(glass * aa, aa);
