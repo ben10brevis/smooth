@@ -62,16 +62,20 @@ float3 SetLum(float3 c, float l) {
 
 float3 SampleBlur(float2 uv, float radiusPx, float2 invScreen) {
     if (radiusPx < 0.5) return gDesktop.SampleLevel(gLinear, saturate(uv), 0).rgb;
-    float3 acc = 0.0;
-    float wsum = 0.0;
-    [unroll] for (int x = -2; x <= 2; x++) {
-        [unroll] for (int y = -2; y <= 2; y++) {
-            float d2 = float(x * x + y * y);
-            float w = exp(-0.22 * d2);
-            float2 o = float2(x, y) * (radiusPx * 1.35) * invScreen;
-            acc += gDesktop.SampleLevel(gLinear, saturate(uv + o), 0).rgb * w;
-            wsum += w;
-        }
+    // 36-tap Golden-Angle Vogel-disk bokeh blur for creamy, artifact-free frosted glass.
+    static const float GOLDEN_ANGLE = 2.39996323;
+    float spread = radiusPx * 2.1;
+    float3 acc = gDesktop.SampleLevel(gLinear, saturate(uv), 0).rgb;
+    float wsum = 1.0;
+    [unroll] for (int k = 1; k <= 35; k++) {
+        float t = (float(k) + 0.5) / 36.0;
+        float r = sqrt(t);
+        float ang = float(k) * GOLDEN_ANGLE;
+        float2 dir = float2(cos(ang), sin(ang));
+        float w = exp(-1.8 * t);
+        float2 o = dir * (r * spread) * invScreen;
+        acc += gDesktop.SampleLevel(gLinear, saturate(uv + o), 0).rgb * w;
+        wsum += w;
     }
     return acc / wsum;
 }
@@ -135,7 +139,7 @@ pub struct GlassParams {
 
 impl Default for GlassParams {
     fn default() -> Self {
-        Self { refraction: 28.0, edge_rim: 1.15, chroma: 5.5, blur: 4.0, tint: 0.25 }
+        Self { refraction: 18.0, edge_rim: 0.95, chroma: 2.5, blur: 14.0, tint: 0.28 }
     }
 }
 
