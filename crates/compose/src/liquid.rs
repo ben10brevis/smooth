@@ -64,10 +64,12 @@ float3 SampleBlur(float2 uv, float radiusPx, float2 invScreen) {
     if (radiusPx < 0.5) return gDesktop.SampleLevel(gLinear, uv, 0).rgb;
     float3 acc = 0.0;
     float wsum = 0.0;
+    // Wide two-pass-equivalent 5x5 Gaussian kernel so background text is creamily blurred like iOS 27.
     [unroll] for (int x = -2; x <= 2; x++) {
         [unroll] for (int y = -2; y <= 2; y++) {
-            float w = exp(-0.18 * float(x * x + y * y));
-            float2 o = float2(x, y) * radiusPx * 0.65 * invScreen;
+            float d2 = float(x * x + y * y);
+            float w = exp(-0.22 * d2);
+            float2 o = float2(x, y) * (radiusPx * 1.35) * invScreen;
             acc += gDesktop.SampleLevel(gLinear, saturate(uv + o), 0).rgb * w;
             wsum += w;
         }
@@ -93,28 +95,28 @@ float4 PSMain(VSOut i) : SV_Target {
     float2 invScreen = 1.0 / max(uScreen.xy, float2(1.0, 1.0));
     float2 baseUv = (uRect.xy + i.uv * size) * invScreen;
 
-    float lens = exp(-edgeDist / 18.0);
+    float lens = exp(-edgeDist / 14.0);
     float2 off = nrm * (uGlass.x * lens) * invScreen;
-    float2 ca  = nrm * (uGlass.y * lens) * invScreen;
+    float2 ca  = nrm * (uGlass.y * 0.45 * lens) * invScreen;
 
     float cr = SampleBlur(baseUv + off + ca, uGlass.z, invScreen).r;
     float cg = SampleBlur(baseUv + off,      uGlass.z, invScreen).g;
     float cb = SampleBlur(baseUv + off - ca, uGlass.z, invScreen).b;
     float3 refr = float3(cr, cg, cb);
 
-    // BubuOS KitFill: vivid color preservation + customizable tint opacity
+    // iOS-27 style soft, vibrant frosted-liquid tint (readable foreground, no muddy darks)
     float l0 = Lum(refr);
-    refr = saturate(lerp(float3(l0, l0, l0), refr, 1.45));
+    refr = saturate(lerp(float3(l0, l0, l0), refr, 1.28));
     float tintA = saturate(uTint.x);
-    float3 darkFill = lerp(refr, max(SetLum(refr, 0.16), 0.06), tintA);
-    float3 lightFill = lerp(refr, saturate(l0 * 0.726 + 0.180 + (refr - l0) * 1.25), tintA);
+    float3 darkFill = lerp(refr, max(SetLum(refr, 0.22), 0.10) + float3(0.03, 0.04, 0.06), tintA);
+    float3 lightFill = lerp(refr, saturate(l0 * 0.72 + 0.22 + (refr - l0) * 1.20), tintA);
     float3 glass = lerp(lightFill, darkFill, uScreen.w);
 
-    // BubuOS KitInner: crisp top & bottom specular lip highlights + hairline rim
-    float topLip = exp(-abs(edgeDist - 1.5) * 0.85) * clamp(-nrm.y * 0.5 + 0.5, 0.15, 1.0);
-    float botLip = exp(-abs(edgeDist - 1.5) * 0.85) * clamp( nrm.y * 0.5 + 0.5, 0.15, 1.0);
-    float hairline = smoothstep(-2.2, -0.1, sd) * 0.38;
-    glass += (topLip * 0.45 + botLip * 0.28 + hairline) * uGlass.w;
+    // Delicate iOS-27 directional specular edge (top-left & bottom-right catch light, no thick glowing border)
+    float diag = saturate(dot(nrm, normalize(float2(-0.7, -0.7))) * 0.5 + 0.5);
+    float spec = exp(-abs(edgeDist - 1.0) * 1.35) * (0.06 + 0.18 * pow(diag, 2.0));
+    float hairline = smoothstep(-1.4, -0.1, sd) * 0.11;
+    glass += (spec + hairline) * uGlass.w;
 
     glass = saturate(glass);
     return float4(glass * aa, aa);

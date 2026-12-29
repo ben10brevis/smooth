@@ -442,10 +442,10 @@ impl GlassPreset {
     pub fn apply(self, look: &mut Look) {
         look.preset = self;
         match self {
-            GlassPreset::Drop => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (28.0, 1.15, 5.5, 4.0, 0.36),
-            GlassPreset::Slab => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (18.0, 0.90, 2.5, 8.0, 0.52),
-            GlassPreset::Frosted => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (10.0, 0.75, 1.5, 16.0, 0.62),
-            GlassPreset::Prism => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (38.0, 1.45, 12.0, 2.0, 0.32),
+            GlassPreset::Drop => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (20.0, 0.90, 3.0, 14.0, 0.44),
+            GlassPreset::Slab => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (14.0, 0.75, 2.0, 16.0, 0.56),
+            GlassPreset::Frosted => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (8.0, 0.65, 1.0, 20.0, 0.66),
+            GlassPreset::Prism => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (32.0, 1.15, 9.0, 10.0, 0.36),
             GlassPreset::Custom => {}
         }
     }
@@ -1133,10 +1133,10 @@ impl Default for Look {
             theme: Theme::Auto,
             glass: Glass::Live,
             preset: GlassPreset::Drop,
-            refraction: 28.0,
-            edge_rim: 1.15,
-            chroma: 5.5,
-            blur: 4.0,
+            refraction: 20.0,
+            edge_rim: 0.90,
+            chroma: 3.0,
+            blur: 14.0,
             tint: 0.62,
             shadows: 100.0,
             corners: 100.0,

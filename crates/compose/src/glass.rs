@@ -399,10 +399,12 @@ impl Glass {
             self.liquid.paint(w as f32, h as f32, 1.0, |p| p.raw(w, h, &px))?;
             self.liquid.stretch()?;
             self.liquid.visual.SetIsVisible(true)?;
-            self.tint.SetOpacity(0.12)?;
+            let _ = self.rim.SetIsVisible(false);
+            self.tint.SetOpacity(0.10)?;
             Ok(true)
         } else {
             self.liquid.visual.SetIsVisible(false)?;
+            let _ = self.rim.SetIsVisible(true);
             self.tint.SetOpacity(1.0)?;
             Ok(false)
         }
@@ -411,6 +413,7 @@ impl Glass {
     /// Clear any cached liquid shader layer (e.g., when switching to solid/power-saving mode).
     pub fn clear_liquid(&self) -> Result<()> {
         self.liquid.visual.SetIsVisible(false)?;
+        let _ = self.rim.SetIsVisible(true);
         self.tint.SetOpacity(1.0)
     }
     /// Only what is in it can be seen, because it lies on glass that is there for several.

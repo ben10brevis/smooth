@@ -62,8 +62,8 @@ pub enum Cmd {
 }
 
 /// How long to wait before looking again when there is something to wait for, and when there is not.
-pub(crate) const TURN: Duration = Duration::from_millis(1500);
-const IDLE: Duration = Duration::from_secs(60);
+pub(crate) const TURN: Duration = Duration::from_millis(500);
+const IDLE: Duration = Duration::from_secs(2);
 
 /// Windows counts tenths of a microsecond since 1601.
 pub(crate) const SECOND: i64 = 10_000_000;
@@ -187,7 +187,7 @@ pub(crate) fn watch(tx: Sender<Cmd>) {
         let mut h = database().and_then(|p| FindFirstChangeNotificationW(&HSTRING::from(p.parent()?.as_os_str()), false, what).ok());
         loop {
             let told = h.is_some_and(|h| WaitForSingleObject(h, INFINITE) == WAIT_OBJECT_0 && FindNextChangeNotification(h).is_ok());
-            if tx.send(Cmd::Changed).is_err() {
+            if tx.send(Cmd::Look).is_err() {
                 break;
             }
             if !told {
@@ -196,7 +196,7 @@ pub(crate) fn watch(tx: Sender<Cmd>) {
                 }
             }
             // One notification is dozens of writes within a second.
-            std::thread::sleep(if told { Duration::from_millis(250) } else { TURN });
+            std::thread::sleep(if told { Duration::from_millis(80) } else { TURN });
         }
         if let Some(h) = h {
             let _ = FindCloseChangeNotification(h);
@@ -257,7 +257,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                 looks.again();
             }
             // Before the look: what is written during it counts for the next one.
-            if !looks.due(stamp()) {
+            let live_now = std::mem::take(&mut check_live);
+            if !live_now && !looks.due(stamp()) {
                 continue;
             }
             before = Instant::now();
@@ -270,7 +271,6 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                 looks.again();
                 continue;
             }
-            let live_now = std::mem::take(&mut check_live);
             let (ids, mut now): (Vec<u32>, Vec<Note>) = match read(&last) {
                 Some(mut v) => {
                     late = None;
