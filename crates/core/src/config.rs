@@ -442,7 +442,7 @@ impl GlassPreset {
     pub fn apply(self, look: &mut Look) {
         look.preset = self;
         match self {
-            GlassPreset::Drop => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (33.0, 1.25, 2.0, 0.0, 0.365),
+            GlassPreset::Drop => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (33.0, 1.25, 2.0, 2.0, 0.365),
             GlassPreset::Slab => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (18.0, 0.90, 2.5, 8.0, 0.52),
             GlassPreset::Frosted => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (10.0, 0.75, 1.5, 16.0, 0.62),
             GlassPreset::Prism => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (38.0, 1.45, 12.0, 2.0, 0.32),
@@ -1136,7 +1136,7 @@ impl Default for Look {
             refraction: 33.0,
             edge_rim: 1.25,
             chroma: 2.0,
-            blur: 0.0,
+            blur: 2.0,
             tint: 0.365,
             shadows: 40.0,
             corners: 100.0,
