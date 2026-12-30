@@ -142,7 +142,7 @@ choice!(
     /// Whether things move: as Windows is told to, in any case, or not at all.
     Animations { Windows, On, Off }
 );
-choice!(MotionStyle { Springy, Calm });
+choice!(MotionStyle { Springy, Calm, Elastic, Silk });
 choice!(
     /// Whether to go easy on the battery: while Windows does, in any case, or never.
     Saving { Windows, Always, Never }
@@ -440,6 +440,9 @@ pub struct Switcher {
 pub enum GlassPreset {
     #[default]
     Drop,
+    Clear,
+    Crystal,
+    Tinted,
     Slab,
     Frosted,
     Prism,
@@ -450,6 +453,9 @@ impl GlassPreset {
     pub fn apply(self, look: &mut Look) {
         look.preset = self;
         match self {
+            GlassPreset::Clear => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (14.0, 0.7, 0.0, 0.0, 0.30),
+            GlassPreset::Crystal => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (40.0, 1.5, 4.0, 1.0, 0.35),
+            GlassPreset::Tinted => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (18.0, 1.0, 1.0, 7.0, 0.79),
             GlassPreset::Drop => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (33.0, 1.25, 2.0, 2.0, 0.365),
             GlassPreset::Slab => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (18.0, 0.90, 2.5, 8.0, 0.52),
             GlassPreset::Frosted => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (10.0, 0.75, 1.5, 16.0, 0.62),
@@ -471,6 +477,11 @@ pub struct Look {
     pub edge_rim: f32,
     /// Chromatic aberration / color split in pixels (0 – 14).
     pub chroma: f32,
+    /// Bevel thickness and motion elasticity, in percent.
+    pub thickness: u8,
+    pub elasticity: u8,
+    pub rate: u8,
+    pub adaptive: bool,
     /// Backdrop blur radius in pixels (0 – 20).
     pub blur: f32,
     /// 0.3 (clear) – 0.95 (nearly solid).
@@ -1044,6 +1055,12 @@ pub struct Alerts {
     pub flashing: bool,
     /// Where, while the bar is on every screen.
     pub screen: TellOn,
+    pub mask_codes: bool,
+    pub clear_codes: bool,
+    pub privacy: bool,
+    pub activities: bool,
+    pub shake: bool,
+    pub local_ai: bool,
     pub codes: bool,
     /// Also over a video or a game.
     pub over_full: bool,
@@ -1144,6 +1161,10 @@ impl Default for Look {
             refraction: 33.0,
             edge_rim: 1.25,
             chroma: 2.0,
+            thickness: 50,
+            elasticity: 50,
+            rate: 100,
+            adaptive: false,
             blur: 2.0,
             tint: 0.365,
             shadows: 40.0,
@@ -1336,6 +1357,12 @@ impl Default for Alerts {
             only_ours: true,
             flashing: false,
             screen: TellOn::All,
+            mask_codes: true,
+            clear_codes: true,
+            privacy: false,
+            activities: true,
+            shake: true,
+            local_ai: false,
             codes: true,
             over_full: false,
             seconds: 6,
@@ -1463,6 +1490,12 @@ impl Config {
         if let Some(pins) = &mut self.bar.start_pins {
             pins.repair();
         }
+        for (part, limit, default) in [(&mut self.look.refraction, 45., 33.), (&mut self.look.edge_rim, 1.6, 1.25), (&mut self.look.chroma, 14., 2.), (&mut self.look.blur, 20., 2.)] {
+            *part = if part.is_finite() { part.clamp(0., limit) } else { default };
+        }
+        self.look.thickness = self.look.thickness.min(100);
+        self.look.elasticity = self.look.elasticity.min(100);
+        self.look.rate = self.look.rate.clamp(50, 200);
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         for part in [&mut self.look.shadows, &mut self.look.corners] {
             *part = if part.is_finite() { part.clamp(0.0, 100.0).round() } else { 100.0 };

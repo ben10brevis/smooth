@@ -1,14 +1,24 @@
 <p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
 <h1 align="center">Smooth (Liquid Glass Edition)</h1>
 <p align="center">A shell for Windows 11: a floating bar of iOS-27 Liquid Water Glass islands, and one pill that grows into whatever you need.</p>
-<p align="center"><a href="https://github.com/ben10brevis/smooth/releases/latest">Download v0.6.3</a> · <a href="https://github.com/ben10brevis/smooth/releases">Releases</a> · <a href="CHANGELOG.md">What is new</a></p>
+<p align="center"><a href="https://github.com/ben10brevis/smooth/releases/latest">Download v0.7.1</a> · <a href="https://github.com/ben10brevis/smooth/releases">Releases</a> · <a href="CHANGELOG.md">What is new</a></p>
 
 ![Home panel and floating bar with iOS-27 Liquid Glass](docs/images/home-liquid-glass.jpg)
 
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by Direct3D 11 and the Windows compositor. No browser engine, no background service, no account.
 
-> **Version 0.6.3** — Built on [fursonek/smooth](https://github.com/fursonek/smooth) with a real-time **iOS-27 Liquid Water Glass** D3D11 shader, Smooth-only live notifications, low-memory optimizations, and upstream bug fixes. `smooth --try` starts it next to the normal taskbar and changes nothing.
+> **Version 0.7.1** — Built on [fursonek/smooth](https://github.com/fursonek/smooth) with a real-time **iOS-27 Liquid Water Glass** D3D11 shader, Smooth-only live notifications, low-memory optimizations, and upstream bug fixes. `smooth --try` starts it next to the normal taskbar and changes nothing.
+
+## Using the 0.7.1 pill
+
+In **Settings → Notifications**, turn on **Live activities**. Hover a compact activity to read it, click to select it, or scroll over the pill to cycle. Short alerts take priority. Turn on **Downloads** to see temporary browser downloads and completed files. Windows taskbar progress supplies percentages and an estimated time when progress advances. Download size and rate come from supported temporary files in the Downloads folder. Battery estimates need at least one minute of observed charging and a percentage increase.
+
+**Offer login codes** uses the text Windows receives, including mirrored messages from Phone Link. Masking keeps new codes out of Smooth’s history. Automatic clearing requires Smooth to stay open. **Privacy mode** hides notification previews and history. Automatic sharing detection relies on Windows presentation, duplication and capture signals. Some capture tools bypass those signals.
+
+**Reply**, **End call** and **Stop recording** require compatible Windows notification actions with matching English labels and a registered desktop activation handler. Timers on calls and recordings start at the notification timestamp. Mute controls the system microphones. Payment reminders last for the current session. Opening an address sends it to Google Maps and looking up a standalone tracking number sends it to 17TRACK.
+
+**Clipboard tools with local Ollama** is off by default. Run Ollama on 127.0.0.1:11434 with the llama3.2 model. Right-click a text entry in Smooth’s clipboard and choose Summarize, Translate to English or Rewrite. Only the chosen text goes to that local endpoint. The result appears in Smooth’s history. No automatic paste or send occurs.
 
 ## What is new in this fork
 

@@ -71,7 +71,7 @@ pub fn floats(st: &State, w: &What) -> bool {
 /// The island that normally expands, even when the panel is set to float.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Player | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Home | What::Player | What::Start | What::Reply | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
         What::Quick(_) => Some(Island::Status),
         _ => layout::widget_owner(w),
     }
@@ -439,9 +439,13 @@ impl Overlay {
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st), self.edge.inward(-1.0))?;
         self.liquid_dark = st.pal.dark;
+        let accent = st.live.tint.unwrap_or(st.accent);
         self.liquid_params = smooth_compose::liquid::GlassParams {
+            accent: [accent.r, accent.g, accent.b, 1.0],
             refraction: st.cfg.look.refraction * self.scale,
             edge_rim: st.cfg.look.edge_rim,
+            thickness: 0.5 + st.cfg.look.thickness as f32 / 100.0,
+            adaptive: if st.cfg.look.adaptive { 0.22 } else { 0.0 },
             chroma: st.cfg.look.chroma * self.scale,
             blur: st.cfg.look.blur * self.scale,
             tint: ((st.cfg.look.tint - 0.20) * 0.80).clamp(0.05, 0.85),

@@ -245,7 +245,11 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
             },
             Pill::Hint => (st.hint.as_ref().map(|h| format!("{} {}", h.what, h.how).trim().into())?, Act::Toggle(What::Home)),
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
-            Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
+            Pill::Live(a) => {
+                let (label, act, _) = a.detail(st);
+                (label, act)
+            }
+            Pill::Code => (tr("Copy login code").into(), Act::CopyCode),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(if st.cfg.pill.player { What::Player } else { What::Home })),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
@@ -1214,12 +1218,65 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     } else {
         0.0
     };
-    says(f, st, ctx, now, wide);
+    says(f, st, ctx, now.clone(), wide);
+    if matches!(now, Pill::Timer | Pill::Live(_) | Pill::Media | Pill::Agents | Pill::Idle | Pill::Next(..)) {
+        let c = f.c;
+        for a in st.activities().into_iter().filter(|a| a.pill() != now).take(3) {
+            let label = a.detail(st).0;
+            let expanded = st.live.hover == Some(a);
+            let w = if expanded { (f.sh.measure(&label, 12.0, 600, None).0 + 42.).min(180.) } else { 30. };
+            f.add(w, |ui, r| {
+                let mut r = r.center(w, 30.0);
+                ui.plate(r, 15., if expanded { c.accent.alpha(0.18) } else { c.card });
+                ui.spot(r, &label, 15., Act::Choose(a));
+                ui.p.icon(a.glyph(), r.cut_left(30.), 13., if a == crate::activity::Activity::Share { c.warn } else { c.text });
+                if expanded {
+                    ui.text(&label, r, 12., 600, c.text);
+                }
+            });
+            f.gap(6.);
+        }
+    }
 }
 /// What comes up only for a moment stays as `wide` as what was there, as far as it can, so that the neighbours keep their places.
 fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
     let c = f.c;
     match what {
+        Pill::Live(a) => {
+            use crate::activity::Activity::*;
+            let (label, _, fraction) = a.detail(st);
+            f.gap(14.);
+            f.add(30., |ui, r| {
+                let col = if matches!(a, Share | Recording(_)) {
+                    c.warn
+                } else if a == Charging {
+                    c.good
+                } else {
+                    c.accent
+                };
+                if let Some(v) = fraction {
+                    ui.p.ring(r.cx(), r.cy(), 13., 2., v, col, c.track);
+                }
+                ui.p.icon(a.glyph(), r, 14., col);
+            });
+            f.gap(7.);
+            let w = (f.sh.measure(&label, 13., 600, None).0 + 3.).min(270.);
+            f.add(w, |ui, r| ui.text(&label, r, 13., 600, c.text));
+            if matches!(a, Microphone | Call(_)) {
+                if let Some(q) = st.sound.quiet {
+                    f.add(30., |ui, r| {
+                        ui.icon_button(r.center(28., 28.), if q { g::MIC_OFF } else { g::MIC }, if q { tr("Unmute") } else { tr("Mute microphones") }, Act::Quiet(!q));
+                    });
+                }
+            }
+            if let Call(id) | Recording(id) = a {
+                let end = matches!(a, Call(_));
+                f.add(32., |ui, r| {
+                    ui.icon_button(r.center(28., 28.), g::CLOSE, if end { tr("End call") } else { tr("Stop recording") }, Act::Respond(id, end));
+                });
+            }
+            f.gap(14.);
+        }
         Pill::Idle => match (st.cfg.pill.at_rest, &st.weather) {
             // As round as it gets.
             (AtRest::Dot, _) => f.add(PILL_H, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent)),
@@ -1361,6 +1418,9 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                 let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
                 ui.icon_button(r, gl, l, Act::TimerPause);
             });
+            f.add(30., |ui, r| {
+                ui.icon_button(r.center(28., 28.), g::REFRESH, tr("Reset"), Act::TimerReset);
+            });
             f.gap(8.0);
         }
         Pill::Toast => {
@@ -1417,9 +1477,14 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
         Pill::Code => {
             let Some(k) = &st.code else { return };
             f.gap(18.0);
-            f.icon(g::KEY, 14.0, c.dim);
-            f.gap(9.0);
-            f.text(&spaced(&k.digits), 16.0, 600, c.text);
+            f.add(28., |ui, r| {
+                ui.p.ring(r.cx(), r.cy(), 12., 2., k.until.saturating_duration_since(std::time::Instant::now()).as_secs_f32() / 45., c.accent, c.track);
+                ui.p.icon(g::KEY, r, 12., c.dim);
+            });
+            f.gap(9.);
+            let actual = spaced(&k.digits);
+            let hidden = spaced(&"•".repeat(k.digits.chars().count()));
+            f.sized(if st.cfg.alerts.mask_codes && st.live.reveal != Some(ctx.monitor) { &hidden } else { &actual }, &actual, 16., 600, c.text);
             f.gap(10.0);
             f.icon(if k.copied { g::CHECK } else { g::COPY }, 14.0, if k.copied { c.good } else { c.dim });
             f.gap(18.0);
@@ -1456,6 +1521,21 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
         }
         Pill::Hint => {
             let Some(Hint { glyph, what, how, .. }) = &st.hint else { return };
+            if *glyph == g::BATTERY[9] {
+                if let Some((start, _)) = st.live.charging {
+                    let u = if st.moves() && !st.saving() { (start.elapsed().as_secs_f32() / 1.2).min(1.) } else { 1. };
+                    f.gap(13.);
+                    f.add(32., |ui, r| {
+                        ui.p.circle(r.cx(), r.cy(), 10. + 6. * u, c.good.alpha(0.3 * (1. - u)));
+                        ui.p.ring(r.cx(), r.cy(), 13., 2.4, 1. - (1. - u).powi(3), c.good, c.track);
+                        ui.p.icon(*glyph, r, 14., c.good);
+                    });
+                    f.gap(8.);
+                    f.text(what, 13.5, 600, c.text);
+                    f.gap(18.);
+                    return;
+                }
+            }
             hint(f, *glyph, what, how, wide);
         }
         Pill::Next(start, title) => {
@@ -1588,6 +1668,7 @@ fn brief(f: &mut Flow, st: &State, what: Pill) {
         }
         Pill::Hint => sign(f, st.hint.as_ref().map_or(g::BELL, |h| h.glyph)),
         Pill::Shot => sign(f, g::CAMERA),
+        Pill::Live(a) => sign(f, a.glyph()),
         Pill::Code => sign(f, g::KEY),
     }
 }
@@ -1650,6 +1731,9 @@ pub fn spaced(d: &str) -> String {
 
 /// A one-time code from a notification.
 pub fn code(ui: &mut Ui) {
+    if ui.st.private() {
+        return;
+    }
     let Some(k) = &ui.st.code else { return };
     let c = ui.c;
     let mut a = ui.p.area().inset(22.0, 20.0);
@@ -1668,7 +1752,7 @@ pub fn code(ui: &mut Ui) {
     for (i, ch) in k.digits.chars().enumerate() {
         let r = rect(x, row.y, w, row.h);
         ui.plate(r, 13.0, if k.copied { c.good.alpha(0.22) } else { c.card });
-        ui.center(&ch.to_string(), r, 28.0, 600, if k.copied { c.good } else { c.text });
+        ui.center(&if ui.st.cfg.alerts.mask_codes { "•".into() } else { ch.to_string() }, r, 28.0, 600, if k.copied { c.good } else { c.text });
         x += w + if i + 1 == half { mid } else { gap };
     }
     let b = a.cut_bottom(38.0);

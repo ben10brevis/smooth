@@ -445,3 +445,99 @@ mod tests {
         }
     }
 }
+
+/// Only explicit, app-provided activation arguments. Never execute a command line from a toast.
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct Tools {
+    pub reply: Option<(String, String)>,
+    pub end: Option<String>,
+    pub stop: Option<String>,
+}
+pub fn tools(xml: &str) -> Tools {
+    let mut result = Tools::default();
+    let tags = |prefix: &'static str| {
+        xml.match_indices(prefix).filter_map(move |(at, p)| {
+            let tail = &xml[at + p.len()..];
+            tail.starts_with(char::is_whitespace).then_some(&tail[..end_of_tag(tail)?])
+        })
+    };
+    let inputs: Vec<_> = tags("<input").filter(|s| attr(s, "type").as_deref() == Some("text")).filter_map(|s| attr(s, "id")).collect();
+    for tag in tags("<action") {
+        if !matches!(attr(tag, "activationType").as_deref(), None | Some("foreground") | Some("background")) {
+            continue;
+        }
+        let Some(args) = attr(tag, "arguments").filter(|a| !a.trim().is_empty() && !a.contains('\0')) else { continue };
+        match attr(tag, "content").unwrap_or_default().trim().to_ascii_lowercase().as_str() {
+            "end call" | "hang up" | "leave call" => result.end = Some(args),
+            "stop recording" => result.stop = Some(args),
+            "reply" | "send" | "send reply" => {
+                if let Some(id) = attr(tag, "hint-inputId").or_else(|| (inputs.len() == 1).then(|| inputs[0].clone())).filter(|id| !id.is_empty() && inputs.contains(id)) {
+                    result.reply = Some((id, args));
+                }
+            }
+            _ => {}
+        }
+    }
+    result
+}
+#[derive(Debug, PartialEq)]
+pub enum Suggestion {
+    Join(String),
+    Track(String),
+    Maps(String),
+    Remind,
+}
+pub fn suggest(text: &str) -> Option<Suggestion> {
+    for word in text.split_whitespace() {
+        let url = word.trim_matches(['<', '>', '(', ')', ',', '.', '"']);
+        let Some((host, path)) = url.strip_prefix("https://").and_then(|u| u.split_once('/')) else { continue };
+        if path.is_empty() || url.contains(['\\', '\0']) {
+            continue;
+        }
+        let host = host.to_ascii_lowercase();
+        if matches!(host.as_str(), "meet.google.com" | "teams.microsoft.com" | "teams.live.com" | "zoom.us" | "www.webex.com") || host.ends_with(".zoom.us") {
+            return Some(Suggestion::Join(url.into()));
+        }
+        if matches!(host.as_str(), "www.ups.com" | "www.fedex.com" | "www.dhl.com" | "tools.usps.com" | "www.indiapost.gov.in" | "www.delhivery.com") {
+            return Some(Suggestion::Track(url.into()));
+        }
+    }
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once(':') else { continue };
+        let value = value.trim();
+        if value.is_empty() || value.len() > 400 {
+            continue;
+        }
+        match key.trim().to_ascii_lowercase().as_str() {
+            "address" | "location" | "delivery address" => {
+                let query = value.bytes().map(|b| format!("%{b:02X}")).collect::<String>();
+                return Some(Suggestion::Maps(format!("https://www.google.com/maps/search/?api=1&query={query}")));
+            }
+            "tracking number" | "tracking id" if (8..=40).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric()) => {
+                return Some(Suggestion::Track(format!("https://www.17track.net/en#nums={value}")))
+            }
+            _ => {}
+        }
+    }
+    let text = text.to_ascii_lowercase();
+    ["payment due", "payment reminder", "bill due", "payment is due"].iter().any(|s| text.contains(s)).then_some(Suggestion::Remind)
+}
+
+#[cfg(test)]
+mod smart_tests {
+    use super::*;
+    #[test]
+    fn actions_are_scoped() {
+        assert!(suggest("https://zoom.us.evil.test/j/2").is_none());
+        assert!(suggest("https://example.com@meet.google.com/e").is_none());
+        assert!(matches!(suggest("Join https://meet.google.com/abc"), Some(Suggestion::Join(_))));
+        assert!(matches!(suggest("Tracking ID: 1234567890"), Some(Suggestion::Track(_))));
+        assert!(matches!(suggest("Address: 1 A&B Street"),Some(Suggestion::Maps(u)) if u.contains("%26")));
+        assert_eq!(suggest("Payment due tomorrow"), Some(Suggestion::Remind));
+    }
+    #[test]
+    fn reply_needs_input() {
+        assert_eq!(tools(r#"<input id="draft" type="text"/><action content="Reply" arguments="send&amp;go" hint-inputId="draft"/>"#).reply, Some(("draft".into(), "send&go".into())));
+        assert_eq!(tools(r#"<action content="Reply" arguments="send"/><action content="End call" activationType="protocol" arguments="abc"/>"#), Tools::default());
+    }
+}

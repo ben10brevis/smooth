@@ -3,14 +3,23 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.1
+
+### A more useful pill
+
+- Login codes from supported Windows notifications stay masked until you hover. Click to copy. A ring counts down the 45-second offer. Smooth can clear the copy after 30 seconds if the clipboard hasn't changed.
+- See transfers, downloads, charging, connected Bluetooth devices, microphone use and screen sharing alongside media, timers and agents. Reset a timer from the pill. Call and recording controls appear when the app offers matching notification actions.
+- Join meetings, track packages, open addresses in Maps or snooze a payment reminder for an hour. Supported messages have a reply box. Copy, annotate, drag or share screenshots.
+- Hover over a small activity to expand it. Click to select or scroll to cycle. Short alerts give the pill back to your selection.
+- Try Clear, Crystal and Tinted glass alongside Frosted and Prism. Adjust thickness, elasticity, animation rate and adaptive tint in Appearance.
+- Shake a notification back and forth and release to dismiss it. Undo a text or file removal from clipboard history. Open the volume mixer from an app menu. Privacy mode hides notification content, and game mode reduces motion. Optional clipboard tools use a local Ollama instance with llama3.2.
+
 ## 0.7.0
 
 ### Smooth glass transitions
 
 - Floating panels now grow from their own taskbar islands and shrink back into them when closed.
 - Glass movement settles more gently as panels open.
-
-Not released yet. This is what is in so far; more is on its way.
 
 ### New
 

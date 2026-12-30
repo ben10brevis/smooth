@@ -259,6 +259,7 @@ impl App {
                         let (dx, dy) = (x - sx, (y - sy).min(18.0));
                         self.squeeze(n, slot, false);
                         self.feel(n, slot, place, None);
+                        self.st.live.shake = None;
                         self.grab = Grab::Note { win, sx, sy, dx, dy };
                         self.screens[n].drag_note(dx, dy);
                     }
@@ -313,7 +314,11 @@ impl App {
             Grab::Note { win, sx, sy, .. } => {
                 let (win, sx, sy) = (*win, *sx, *sy);
                 let (dx, dy) = (x - sx, (y - sy).min(18.0));
+                let shaken = self.st.cfg.alerts.shake && self.st.live.shaken(dx, Instant::now());
                 self.grab = Grab::Note { win, sx, sy, dx, dy };
+                if shaken {
+                    self.st.live.shake = Some((Instant::now(), dx, 0, 4));
+                }
                 self.screens[n].drag_note(dx, dy);
             }
         }
@@ -429,6 +434,14 @@ impl App {
         }
         let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
         self.point_at_tray(n, hit, at);
+        let pill = hit.filter(|(_, s, _)| *s == Slot::Bar(Island::Pill));
+        let reveal = pill.filter(|_| self.st.code.is_some()).map(|_| self.screens[n].m.id);
+        let chip = pill.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).and_then(|(s, _)| if let Act::Choose(a) = s.act { Some(a) } else { None });
+        if (self.st.live.reveal, self.st.live.hover) != (reveal, chip) {
+            self.st.live.reveal = reveal;
+            self.st.live.hover = chip;
+            self.dirty |= topic::PILL;
+        }
         if hit == self.hover {
             if let (true, Some(at)) = (over_apps, at) {
                 self.screens[n].lens_to(at);
@@ -886,7 +899,7 @@ impl App {
             Grab::Window => self.drop_window(),
             Grab::Tray => self.drop_tray(false),
             Grab::Note { dx, dy, .. } => {
-                if dx.abs() > 70.0 {
+                if dx.abs() > 70.0 || self.st.live.shake.take().is_some_and(|(_, _, _, count)| count >= 4) {
                     self.screens[n].swipe_note_away(dx.signum() * 420.0, dy, self.motion);
                     if let Some(id) = self.st.toast.as_ref().map(|t| t.note.id) {
                         self.act(Act::NoteDismiss(id), At { monitor, slot: Slot::Note, from: Rect::default(), x, y });
@@ -1006,6 +1019,12 @@ impl App {
             Slide::Chroma => self.set(|c| {
                 c.look.chroma = (v * 14.0 * 2.0).round() / 2.0;
                 c.look.preset = smooth_core::config::GlassPreset::Custom;
+            }),
+            Slide::Thickness => self.set(|c| c.look.thickness = (v * 100.0).round() as u8),
+            Slide::Elasticity => self.set(|c| c.look.elasticity = (v * 100.0).round() as u8),
+            Slide::Rate => self.set(|c| {
+                c.look.rate = 50 + (v * 150.0).round() as u8;
+                c.look.speed = smooth_core::config::MotionSpeed::Normal;
             }),
             Slide::Blur => self.set(|c| {
                 c.look.blur = (v * 20.0).round();
@@ -1187,6 +1206,19 @@ impl App {
         }
         let island = self.screens[n].surface(slot).and_then(|s| if let What::Island(i) = s.what { Some(i) } else { None });
         let keyboard = place.and_then(|p| self.screens[n].spot(slot, p)).is_some_and(|(s, _)| matches!(s.act, Act::Open(What::Menu(Menu::Keyboard))));
+        if island == Some(Island::Pill) {
+            let all = self.st.activities();
+            if all.len() > 1 {
+                let steps = self.steps.turn(turn.delta, turn.fine, Instant::now());
+                let current = self.st.pill_rest();
+                let i = all.iter().position(|a| a.pill() == current).unwrap_or(0);
+                if steps != 0 {
+                    self.st.live.selected = Some(all[(i as isize - steps as isize).rem_euclid(all.len() as isize) as usize]);
+                    self.dirty |= topic::PILL;
+                }
+                return;
+            }
+        }
         if island == Some(Island::Desktops) || island.is_some() && !keyboard && self.st.cfg.bar.scrolling == Scrolling::Desktops {
             // Down is on to the next one, as in a list.
             let steps = self.steps.turn(turn.delta, turn.fine, Instant::now());

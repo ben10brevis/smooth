@@ -135,6 +135,8 @@ pub enum Tick {
     /// The Start menu of Windows is there although the key is ours.
     Start,
     /// Has a program done something about the click on its message?
+    Charge,
+    Reminder,
     Answer,
 }
 
@@ -577,7 +579,7 @@ impl App {
         wins::watch_xbox(a.link.post(Msg::Xbox));
         os::privacy::watch(a.link.post(Msg::InUse));
         if a.st.cfg.alerts.downloads {
-            os::downloads::watch(a.link.post(Msg::Downloaded));
+            os::downloads::watch(a.link.post(Msg::Downloaded), a.link.post(Msg::Downloading));
         }
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         let link = a.link.clone();
@@ -777,6 +779,9 @@ impl App {
     }
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
+        if self.st.live.selected.is_some_and(|a| !self.st.activities().contains(&a)) {
+            self.st.live.selected = None;
+        }
         self.media_keys();
         let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
             Some(What::Widget(i)) => Some(*i),
@@ -839,7 +844,10 @@ impl App {
                     ms + 2
                 },
             );
-        } else if (card || self.progress()) && playing {
+        } else if (card || self.progress()) && playing
+            || self.st.code.is_some()
+            || (self.st.cfg.alerts.activities && (self.st.live.ticking() || self.st.notes.iter().any(|n| n.tools.stop.is_some() || n.tools.end.is_some())))
+        {
             self.after(Tick::Second, 1000);
         }
         let light = self.tells_brightness();
@@ -911,6 +919,8 @@ impl App {
                 self.after(Tick::Clock, 1005 - into as u64);
             }
             Tick::Second => {
+                self.st.live.download.take_if(|(at, _, _, _)| at.elapsed().as_secs() >= 8);
+                self.dirty |= topic::PILL;
                 if self.st.timer.as_ref().is_some_and(|t| t.over()) {
                     self.timer_done();
                 }
@@ -947,6 +957,9 @@ impl App {
                 self.track(t);
             }
             Tick::Pill => {
+                if !self.st.toast.as_ref().is_some_and(|t| t.to == To::Undo && t.until > Instant::now()) {
+                    self.st.live.undo = None;
+                }
                 let now = Instant::now();
                 // A card stays while it is pointed at.
                 if let (Some(t), Some((_, Slot::Note, _))) = (&mut self.st.toast, self.hover) {
@@ -1122,7 +1135,18 @@ impl App {
             Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
             Tick::Reread => self.reread(),
-            Tick::Restyle => self.restyle(),
+            Tick::Restyle => {
+                if self.st.cfg.look.adaptive && self.st.live.tint.is_none() {
+                    self.st.live.tint = self.st.owner.get(&self.st.active).and_then(|key| self.st.icon(key)).and_then(|icon| {
+                        let mut rgba = icon.bgra.clone();
+                        for pixel in rgba.as_chunks_mut::<4>().0 {
+                            pixel.swap(0, 2);
+                        }
+                        smooth_core::color::accent(&rgba)
+                    });
+                }
+                self.restyle();
+            }
             // Everything is built anew for another size, which would pull a slider from under the pointer.
             Tick::Settled if matches!(self.grab, crate::input::Grab::Slide(..)) => self.after(Tick::Settled, 300),
             Tick::Settled => {
@@ -1152,6 +1176,25 @@ impl App {
             }
             Tick::TrayMenu => self.tray_foreground(true),
             Tick::Start => self.replace_start(),
+            Tick::Charge => {
+                if self.st.live.charging.is_some_and(|(t, _)| t.elapsed() < Duration::from_millis(1250)) && self.st.moves() && !self.st.saving() {
+                    self.after(Tick::Charge, 32);
+                }
+                self.dirty |= topic::PILL;
+            }
+            Tick::Reminder => {
+                if self.quiet() || self.st.toast.as_ref().is_some_and(|t| t.until > Instant::now()) {
+                    self.after(Tick::Reminder, 15000);
+                } else if let Some((_, mut t)) = self.st.live.reminders.pop() {
+                    t.until = Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64);
+                    self.st.toast = Some(t);
+                    self.st.told_on = self.teller();
+                    self.dirty |= topic::NOTES;
+                    if let Some((due, _)) = self.st.live.reminders.last() {
+                        self.at(Tick::Reminder, (*due).max(Instant::now() + Duration::from_secs(1)));
+                    }
+                }
+            }
             Tick::Answer => {
                 if let Some((id, _)) = self.unanswered.take().filter(|u| u.1 == wins::foreground()) {
                     self.show(&id);
@@ -1364,12 +1407,12 @@ impl App {
     }
     /// The rings for batteries hear at once who comes and goes. What is left in them is read now and then, while they are seen.
     fn look_at_devices(&mut self) {
-        let on = self.st.cfg.status.devices && self.visible;
+        let on = (self.st.cfg.status.devices || self.st.cfg.alerts.activities) && self.visible;
         if on != self.devices.watched {
             (self.devices.watched, self.devices.next) = (on, Instant::now());
             let _ = self.to.net.send(net::Cmd::WatchDevices(on));
         }
-        if on && self.shows(|i| i == Island::Status) && !self.game {
+        if on && self.shows(|i| i == Island::Status || (i == Island::Pill && self.st.cfg.alerts.activities)) && !self.game {
             self.at(Tick::Devices, self.devices.next);
         } else {
             self.cancel(Tick::Devices);
@@ -1500,6 +1543,10 @@ impl App {
         if self.st.active != h {
             self.screen_time();
             self.st.active = h;
+            self.st.live.tint = None;
+            if self.st.cfg.look.adaptive {
+                self.after(Tick::Restyle, 25);
+            }
             self.st.attention.remove(&h);
             self.dirty |= topic::APPS;
         }
@@ -1608,6 +1655,16 @@ impl App {
                     n.keep_switches(&st.net);
                 }
                 if st.net != n {
+                    if st.cfg.alerts.activities && !st.private() {
+                        if let Some(d) = n.devices.iter().find(|d| d.connected && !st.net.devices.iter().any(|old| old.container == d.container && old.connected)) {
+                            st.hint = Some(Hint {
+                                glyph: g::BLUETOOTH,
+                                what: format!("{}{}", d.name, d.battery.map_or(String::new(), |p| format!("  {p}%"))),
+                                how: "",
+                                until: Instant::now() + Duration::from_secs(3),
+                            });
+                        }
+                    }
                     st.net = n;
                     self.dirty |= topic::NET;
                 }
@@ -1625,7 +1682,25 @@ impl App {
                 }
             }
             Msg::InUse(v) => {
+                if v.shared {
+                    st.code = None;
+                    st.live.reveal = None;
+                    if st.cfg.alerts.quiet_shared {
+                        st.toast = None;
+                        st.shot = None;
+                        st.live.reply = None;
+                        st.drafts.remove(&Field::Reply);
+                    }
+                }
+                if v.microphone.is_empty() {
+                    st.live.mic = None;
+                } else {
+                    st.live.mic.get_or_insert_with(Instant::now);
+                }
                 st.in_use = v;
+                let shown = self.panel().cloned();
+                self.watch(shown.as_ref());
+                self.dirty |= topic::PILL | topic::NOTES;
                 self.dirty |= topic::PRIVACY;
             }
             Msg::Xbox(on) => {
@@ -1702,9 +1777,42 @@ impl App {
             }
             Msg::Copied(c) => self.copied(c),
             Msg::Brought(all, text) => self.brought(all, text),
+            Msg::Downloading((name, size, speed)) => {
+                if st.cfg.alerts.activities && st.cfg.alerts.downloads && !st.private() {
+                    if size != 0 {
+                        st.live.download = Some((Instant::now(), name, size, speed));
+                    } else if st.live.download.as_ref().is_some_and(|(_, n, _, _)| *n == name) {
+                        st.live.download = None;
+                    }
+                    self.dirty |= topic::PILL;
+                }
+            }
             Msg::Downloaded(d) => self.downloaded(d),
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
+            Msg::Responded(id, ok) => {
+                if ok {
+                    self.dismiss(id);
+                } else {
+                    self.say(tr("That did not work"), tr("Open the app to continue"));
+                }
+            }
+            Msg::SharePicture(monitor, image) => {
+                if !st.private() && !self.screen(monitor).zip(image).is_some_and(|(s, img)| os::clipboard::share_picture(s.input, img).is_ok()) {
+                    self.say(tr("That did not work"), tr("Share"));
+                }
+            }
+            Msg::Transformed(result) => {
+                st.live.thinking = false;
+                if st.cfg.alerts.local_ai && !st.private() {
+                    if let Some(answer) = result {
+                        self.keep(StashKind::Text(answer));
+                        self.say("Ollama", tr("Saved to clipboard history"));
+                    } else {
+                        self.say("Ollama", tr("Start Ollama with llama3.2"));
+                    }
+                }
+            }
             Msg::Unheard(id) => {
                 self.unanswered = None;
                 self.show(&id);
@@ -1936,9 +2044,15 @@ impl App {
         let accent = accent.unwrap_or(self.st.accent);
         self.motion = Motion {
             style: if cfg.look.style == MotionStyle::Calm || self.st.saving() { Style::Calm } else { Style::Springy },
+            bounce: cfg.look.elasticity as i16 - 50
+                + match cfg.look.style {
+                    MotionStyle::Elastic => 42,
+                    MotionStyle::Silk => -27,
+                    _ => 0,
+                },
             speed: match cfg.look.speed {
                 MotionSpeed::Relaxed => Speed::Relaxed,
-                MotionSpeed::Normal => Speed::Normal,
+                MotionSpeed::Normal => Speed::Rate(cfg.look.rate as u16),
                 MotionSpeed::Snappy => Speed::Snappy,
             },
             reduced: !self.st.moves(),
@@ -2138,9 +2252,9 @@ impl App {
         let f = s.surface(slot).filter(|f| f.what == What::Island(Island::Pill))?;
         let what = self.st.pill(s.m.id);
         if s.edge.upright() {
-            return matches!(what, Pill::Media | Pill::Timer | Pill::Next(..) | Pill::Agents).then(|| (s.m.id, bar::pill_width(&self.st, &self.gfx.shared, s.ctx)));
+            return matches!(what, Pill::Live(_) | Pill::Media | Pill::Timer | Pill::Next(..) | Pill::Agents).then(|| (s.m.id, bar::pill_width(&self.st, &self.gfx.shared, s.ctx)));
         }
-        (self.st.cfg.pill.keys && what == Pill::Media).then_some((s.m.id, f.rect.w))
+        (self.st.cfg.pill.keys && what == Pill::Media).then_some((s.m.id, f.rect.w - 36.0 * (self.st.activities().len().saturating_sub(1).min(3) as f32)))
     }
     /// Its keys come when the pointer rests there, not when it passes by, and go with it.
     pub fn media_keys(&mut self) {
@@ -2439,6 +2553,10 @@ impl App {
         let changed = game != self.game;
         if changed {
             self.game = game;
+            self.st.live.gaming = game;
+            self.after(Tick::Restyle, 0);
+            self.look();
+            self.dirty |= topic::PILL;
             if game {
                 self.close(false);
                 self.take_keys();
@@ -2558,6 +2676,17 @@ impl App {
         let before = self.st.battery;
         let b = power::battery();
         if b != before {
+            if let Some(pack) = b.filter(|b| b.charging) {
+                if self.st.live.charging.is_none_or(|(_, p)| p > pack.percent) {
+                    self.st.live.charging = Some((Instant::now(), pack.percent));
+                }
+                if before.is_some_and(|old| !old.charging) && self.st.cfg.alerts.activities {
+                    self.after(Tick::Charge, 10);
+                    self.st.hint = Some(Hint { glyph: g::BATTERY[9], what: format!("Charging  {}%", pack.percent), how: "", until: Instant::now() + Duration::from_secs(3) });
+                }
+            } else {
+                self.st.live.charging = None;
+            }
             self.st.battery = b;
             self.dirty |= topic::POWER;
         }
@@ -2689,7 +2818,7 @@ impl App {
     fn watch(&mut self, panel: Option<&What>) {
         let main = matches!(panel, Some(What::Quick(Quick::Main)));
         let has = |t| main && self.st.cfg.quick.tiles.contains(&t);
-        let microphones = has(Tile::Microphones);
+        let microphones = has(Tile::Microphones) || self.st.cfg.alerts.activities && self.st.live.mic.is_some();
         let net = net::Watch { hotspot: has(Tile::Hotspot), vpn: has(Tile::Vpn) || matches!(panel, Some(What::Quick(Quick::Vpn))) };
         if std::mem::replace(&mut self.microphones, microphones) != microphones {
             let _ = self.to.audio.send(audio::Cmd::WatchMicrophones(microphones));
@@ -2701,6 +2830,7 @@ impl App {
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
         self.watch(Some(w));
+        self.st.live.mix = None;
         self.st.mixer = false;
         if self.st.reads.is_none() && matches!(w, What::Clips | What::Shot | What::Home) {
             jobs::reads(&self.link);
@@ -2790,6 +2920,10 @@ impl App {
         let Some(p) = self.shown.panel.take() else { return };
         self.cover();
         match p.what {
+            What::Reply => {
+                self.st.live.reply = None;
+                self.st.drafts.remove(&Field::Reply);
+            }
             What::Switcher => self.clear_switch(),
             What::Start => self.theirs.closed(),
             _ => {}
@@ -2911,6 +3045,7 @@ impl App {
             notify::Event::All(v, new) => {
                 self.st.notes_denied = false;
                 self.st.notes = v;
+                // Redact login codes in notification history after offering the original once.
                 if !new.is_empty() {
                     self.banner.told(Instant::now());
                 }
@@ -2924,6 +3059,9 @@ impl App {
                 let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
                 for n in fresh.into_iter().rev() {
                     self.toast(n);
+                }
+                if self.st.cfg.alerts.codes && self.st.cfg.alerts.mask_codes {
+                    self.st.notes.retain(|n| smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)).is_none());
                 }
             }
         }
@@ -2939,7 +3077,7 @@ impl App {
     }
     /// Do others see the screen? Asked when there is something to tell, so nobody has to watch for it.
     fn shared(&self) -> bool {
-        self.st.cfg.alerts.quiet_shared && os::privacy::shared()
+        self.st.private() || (self.st.cfg.alerts.quiet_shared && os::privacy::shared())
     }
     pub fn quiet(&self) -> bool {
         self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none()) || self.shared()
@@ -2966,10 +3104,13 @@ impl App {
         if self.st.cfg.alerts.codes {
             if let Some(d) = smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
                 let from = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
-                self.keep(StashKind::Code { code: d.clone(), from: from.clone() });
-                if self.shared() {
+                if self.st.cfg.alerts.privacy || self.st.in_use.shared || os::privacy::shared() {
                     return;
                 }
+                if !self.st.cfg.alerts.mask_codes {
+                    self.keep(StashKind::Code { code: d.clone(), from: from.clone() });
+                }
+                self.st.live.reveal = None;
                 self.st.code = Some(Code { digits: d, from, copied: false, until: Instant::now() + CODE });
                 self.st.told_on = self.teller();
                 self.dirty |= topic::PILL;
@@ -2988,7 +3129,20 @@ impl App {
         if self.st.cfg.alerts.flashing && !told && !self.st.cfg.alerts.muted.contains(&id) {
             let app = self.st.app_name(&id);
             let body = tr("Wants your attention").into();
-            self.toast(notify::Note { id: 0, app: app.clone(), aumid: id, title: app, body, at: util::now(), face: None, click: None, source: None, tray: None, asks: false });
+            self.toast(notify::Note {
+                id: 0,
+                app: app.clone(),
+                aumid: id,
+                title: app,
+                body,
+                at: util::now(),
+                face: None,
+                click: None,
+                source: None,
+                tray: None,
+                tools: Default::default(),
+                asks: false,
+            });
         }
     }
     /// The screen that tells about what has just come; none if all of them do.
@@ -3023,6 +3177,7 @@ impl App {
             click: None,
             source: None,
             tray: None,
+            tools: Default::default(),
             asks: false,
         };
         self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
@@ -3133,6 +3288,10 @@ impl App {
                 self.dirty |= topic::APPS;
             }
             tray::Event::Progress(all) => {
+                self.st.live.transfers.retain(|k, (_, p)| all.get(k).is_some_and(|x| x.percent >= *p && x.pace == tray::Pace::Going));
+                for (w, p) in &all {
+                    self.st.live.transfers.entry(*w).or_insert((Instant::now(), p.percent));
+                }
                 self.st.progress = all;
                 self.dirty |= topic::APPS;
             }
@@ -3144,7 +3303,7 @@ impl App {
                     if app.is_empty() {
                         app = icon.as_ref().map(|i| i.tip.clone()).filter(|s| !s.is_empty()).unwrap_or_else(|| "App".into());
                     }
-                    let note = notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, click: None, source: None, tray: icon, asks: false };
+                    let note = notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, click: None, source: None, tray: icon, tools: Default::default(), asks: false };
                     if !self.st.notes.iter().any(|existing| self.st.same_message(&note, existing)) {
                         self.st.notes.insert(0, note.clone());
                         self.dirty |= topic::NOTES;
@@ -3396,8 +3555,26 @@ impl App {
         if was == now {
             return;
         }
+        if !now.alerts.codes {
+            self.st.code = None;
+        }
+        if now.alerts.privacy {
+            self.st.toast = None;
+            self.st.shot = None;
+            self.st.code = None;
+            self.st.live.reply = None;
+        }
+        if was.alerts != now.alerts {
+            self.dirty |= topic::PILL | topic::NOTES;
+            self.look_at_devices();
+            let panel = self.panel().cloned();
+            self.watch(panel.as_ref());
+        }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
+        if was.look.adaptive != now.look.adaptive {
+            self.st.live.tint = None;
+        }
         if was.look != now.look || was.general.language != now.general.language || was.bar.round_icons != now.bar.round_icons {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);
@@ -3435,10 +3612,13 @@ impl App {
             media::quiet(&now.pill.quiet);
             let _ = self.to.media.send(media::Cmd::Sessions);
         }
+        if !now.alerts.downloads || !now.alerts.activities {
+            self.st.live.download = None;
+        }
         if was.alerts.downloads != now.alerts.downloads {
             os::downloads::stop();
             if now.alerts.downloads {
-                os::downloads::watch(self.link.post(Msg::Downloaded));
+                os::downloads::watch(self.link.post(Msg::Downloaded), self.link.post(Msg::Downloading));
             }
         }
         if was.pill != now.pill {

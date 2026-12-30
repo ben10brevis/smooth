@@ -18,7 +18,8 @@ cbuffer Params : register(b0) {
     float4 uRect;    // xy = origin in desktop capture (px), zw = glass size (px)
     float4 uScreen;  // xy = capture texture size (px), z = cornerRadius (px), w = dark (1.0 = dark, 0.0 = light)
     float4 uGlass;   // x = refraction (px), y = chromaticSplit (px), z = blur (px), w = rimStrength
-    float4 uTint;    // x = tintOpacity
+    float4 uTint;    // opacity, bevel width, adaptive mix
+    float4 uAccent;
 };
 
 Texture2D<float4> gDesktop : register(t0);
@@ -122,7 +123,7 @@ float4 PSMain(VSOut i) : SV_Target {
     float2 baseUv = (uRect.xy + i.uv * size) * invScreen;
 
     // Thick 3D water-bevel / glass meniscus (matches iOS-27 raised glass cards)
-    float bevelW = clamp(min(halfSize.x, halfSize.y) * 0.24, 10.0, 22.0);
+    float bevelW = clamp(min(halfSize.x, halfSize.y) * 0.24, 10.0, 22.0) * uTint.y;
     float bevelT = saturate(1.0 - edgeDist / bevelW);
     float lens = pow(bevelT, 2.1);
     float2 off = nrm * (uGlass.x * lens) * invScreen;
@@ -136,6 +137,7 @@ float4 PSMain(VSOut i) : SV_Target {
     // macOS 27 (BubuOS MIT) real-Mac KitFill + KitInner optical glass stack
     float3 kit = MacGlassFill(refr, uScreen.w);
     float tintA = saturate(uTint.x);
+    kit = lerp(kit, lerp(refr, uAccent.rgb, 0.55), uTint.z);
     float3 glass = lerp(refr, kit, clamp(tintA + 0.45, 0.55, 1.0));
 
     float day = 1.0 - uScreen.w;
@@ -159,12 +161,15 @@ pub struct GlassParams {
     pub edge_rim: f32,
     pub chroma: f32,
     pub blur: f32,
+    pub thickness: f32,
+    pub adaptive: f32,
+    pub accent: [f32; 4],
     pub tint: f32,
 }
 
 impl Default for GlassParams {
     fn default() -> Self {
-        Self { refraction: 33.0, edge_rim: 1.25, chroma: 2.0, blur: 2.0, tint: 0.132 }
+        Self { refraction: 33.0, edge_rim: 1.25, chroma: 2.0, blur: 2.0, thickness: 1.0, adaptive: 0.0, accent: [0.; 4], tint: 0.132 }
     }
 }
 
@@ -175,6 +180,7 @@ struct ShaderParams {
     screen: [f32; 4],
     glass: [f32; 4],
     tint: [f32; 4],
+    accent: [f32; 4],
 }
 
 struct TargetCache {
@@ -235,18 +241,7 @@ impl LiquidEngine {
             let (adapter, output, mon_rect) = chosen?;
             let mut dev = None;
             let mut ctx = None;
-            D3D11CreateDevice(
-                &adapter,
-                D3D_DRIVER_TYPE_UNKNOWN,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                None,
-                D3D11_SDK_VERSION,
-                Some(&mut dev),
-                None,
-                Some(&mut ctx),
-            )
-            .ok()?;
+            D3D11CreateDevice(&adapter, D3D_DRIVER_TYPE_UNKNOWN, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut dev), None, Some(&mut ctx)).ok()?;
             let device = dev?;
             let ctx = ctx?;
             let dupl = output.DuplicateOutput(&device).ok()?;
@@ -321,13 +316,7 @@ impl LiquidEngine {
                         let mut slot = self.desktop_tex.borrow_mut();
                         let need_new = slot.as_ref().is_none_or(|(_, _, w, h)| *w != desc.Width || *h != desc.Height);
                         if need_new {
-                            let copy_desc = D3D11_TEXTURE2D_DESC {
-                                BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
-                                Usage: D3D11_USAGE_DEFAULT,
-                                CPUAccessFlags: 0,
-                                MiscFlags: 0,
-                                ..desc
-                            };
+                            let copy_desc = D3D11_TEXTURE2D_DESC { BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32, Usage: D3D11_USAGE_DEFAULT, CPUAccessFlags: 0, MiscFlags: 0, ..desc };
                             let mut dst = None;
                             if self.device.CreateTexture2D(&copy_desc, None, Some(&mut dst)).is_ok() {
                                 if let Some(dst) = dst {
@@ -373,7 +362,7 @@ impl LiquidEngine {
 
     /// Render a single glass rectangle at `(x, y, w, h)` in monitor-local physical pixels,
     /// passing the premultiplied BGRA slice to `consume` without reallocating each frame.
-    pub fn render_rect_with<R>(&self, x: f32, y: f32, w: u32, h: u32, radius: f32, dark: bool, p: GlassParams, consume: impl FnOnce(&[u8]) -> R) -> Option<R> {
+    pub fn render_rect_with<R>(&self, (x, y): (f32, f32), (w, h): (u32, u32), radius: f32, dark: bool, p: GlassParams, consume: impl FnOnce(&[u8]) -> R) -> Option<R> {
         if w == 0 || h == 0 {
             return None;
         }
@@ -401,12 +390,7 @@ impl LiquidEngine {
                 self.device.CreateRenderTargetView(&rt_tex, None, Some(&mut rtv)).ok()?;
                 let rtv = rtv?;
 
-                let st_desc = D3D11_TEXTURE2D_DESC {
-                    Usage: D3D11_USAGE_STAGING,
-                    BindFlags: 0,
-                    CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
-                    ..rt_desc
-                };
+                let st_desc = D3D11_TEXTURE2D_DESC { Usage: D3D11_USAGE_STAGING, BindFlags: 0, CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32, ..rt_desc };
                 let mut staging = None;
                 self.device.CreateTexture2D(&st_desc, None, Some(&mut staging)).ok()?;
                 *cache = Some(TargetCache { w, h, rt_tex, rtv, staging: staging? });
@@ -417,7 +401,8 @@ impl LiquidEngine {
                 rect: [x, y, w as f32, h as f32],
                 screen: [*sw as f32, *sh as f32, radius, if dark { 1.0 } else { 0.0 }],
                 glass: [p.refraction, p.chroma, p.blur, p.edge_rim],
-                tint: [p.tint, 0.0, 0.0, 0.0],
+                accent: p.accent,
+                tint: [p.tint, p.thickness, p.adaptive, 0.0],
             };
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             self.ctx.Map(&self.cbuf, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).ok()?;
@@ -478,19 +463,7 @@ unsafe fn compile_shader(src: &str, entry: &str, target: &str) -> Option<ID3DBlo
     let target_c = std::ffi::CString::new(target).ok()?;
     let mut blob = None;
     let mut err = None;
-    let res = D3DCompile(
-        src.as_ptr().cast(),
-        src.len(),
-        None,
-        None,
-        None,
-        PCSTR(entry_c.as_ptr().cast()),
-        PCSTR(target_c.as_ptr().cast()),
-        0,
-        0,
-        &mut blob,
-        Some(&mut err),
-    );
+    let res = D3DCompile(src.as_ptr().cast(), src.len(), None, None, None, PCSTR(entry_c.as_ptr().cast()), PCSTR(target_c.as_ptr().cast()), 0, 0, &mut blob, Some(&mut err));
     if res.is_err() {
         return None;
     }

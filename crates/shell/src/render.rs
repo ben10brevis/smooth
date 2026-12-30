@@ -523,6 +523,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "agent" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Question)]),
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "agent-copilot" => st.agents = Some(vec![Agent { by: Maker::Copilot, ..agent("Dark theme for the settings", Phase::Approval) }]),
+                    "activities" => {
+                        st.live.download = Some((Instant::now(), "sample.zip".into(), 73400320, 3145728));
+                        st.timer = Some(Timer::new(300, false));
+                        st.battery.as_mut().unwrap().charging = true;
+                        st.live.charging = Some((Instant::now(), 78));
+                    }
+                    "sharing" => st.in_use.shared = true,
                     "code" => {}
                     "music-line" => st.cfg.pill.progress = true,
                     "music-lyrics" => sing(st),
@@ -1114,6 +1121,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         face: None,
         click: None,
         source: None,
+        tools: Default::default(),
         asks: false,
         tray: None,
     };
@@ -1122,7 +1130,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         note(2, "Calendar", "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Design review", "Starts in 15 minutes in the small room", 3000),
     ];
     st.notes[0].source = Some("example.com".into());
-    st.code = Some(Code { digits: "482913".into(), from: "Messages".into(), copied: false, until: Instant::now() + Duration::from_secs(60) });
+    st.code = Some(Code { digits: "482913".into(), from: "Messages".into(), copied: false, until: Instant::now() + Duration::from_secs(34) });
     for (t, k) in [
         (500, StashKind::Text("https://www.rust-lang.org/learn".into())),
         (90, StashKind::Files(vec![r"C:\Windows\notepad.exe".into(), "b".into()])),

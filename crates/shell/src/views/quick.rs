@@ -855,7 +855,11 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
     if st.sound.sessions.is_empty() {
         ui.text(tr("Nothing is playing"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.faint);
     }
-    for s in &st.sound.sessions {
+    let mut ordered: Vec<_> = st.sound.sessions.iter().collect();
+    if let Some(id) = &st.live.mix {
+        ordered.sort_by_key(|s| !s.exe.eq_ignore_ascii_case(id) && st.app_of(s.exe.clone()) != *id);
+    }
+    for s in ordered {
         let mut r = a.cut_top(56.0).inset(4.0, 2.0);
         let name = if s.exe.is_empty() { tr("System sounds").to_string() } else { st.app_name(&s.exe) };
         let i = r.cut_left(32.0).center(30.0, 30.0);

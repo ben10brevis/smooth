@@ -55,6 +55,9 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             let open = windows > 0;
             let game = id.starts_with("steam:");
             let mut v = vec![];
+            if open {
+                v.push(i(g::SPEAKER, tr("Volume mixer"), Act::MixApp(id.clone())));
+            }
             // Above the rest, as on the taskbar of Windows. The other lines need about 400 pixels.
             let most = (((ctx.h - 480.0) / ROW) as usize).clamp(3, 12);
             for group in jumps::fit(&st.jumps, most, &["New window", tr("New window")]) {
@@ -321,6 +324,11 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 i(if x.pinned { g::UNPIN } else { g::PIN }, if x.pinned { tr("Unpin") } else { tr("Keep") }, Act::StashPin(*id)),
                 None,
             ];
+            if st.cfg.alerts.local_ai && !st.private() && matches!(x.kind, StashKind::Text(_)) {
+                for (mode, label) in [tr("Summarize"), tr("Translate to English"), tr("Rewrite")].into_iter().enumerate() {
+                    v.push(i(g::TEXT, label, Act::Transform(*id, mode as u8)));
+                }
+            }
             match &x.kind {
                 StashKind::Files(f) => {
                     if let Some(f) = f.first() {

@@ -382,7 +382,7 @@ impl App {
     // A screenshot on offer.
 
     fn offer(&mut self, id: u64, p: Pixels) {
-        if !self.st.cfg.alerts.shots || self.game {
+        if self.st.private() || !self.st.cfg.alerts.shots || self.game {
             return;
         }
         let Some(path) = self.st.stash.get(id).and_then(|i| i.face()).map(str::to_string) else { return };

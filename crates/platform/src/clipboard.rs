@@ -251,6 +251,12 @@ pub fn write_secret(owner: isize, t: &str) -> bool {
     write_as(owner, &Clip::Text(t.into()), true)
 }
 fn write_as(owner: isize, c: &Clip, secret: bool) -> bool {
+    write_inner(owner, c, secret, false)
+}
+pub fn write_code(owner: isize, t: &str, expire: bool) -> bool {
+    write_inner(owner, &Clip::Text(t.into()), true, expire)
+}
+fn write_inner(owner: isize, c: &Clip, secret: bool, expire: bool) -> bool {
     unsafe {
         let Some(_open) = Open::new(owner) else { return false };
         let _ = EmptyClipboard();
@@ -262,7 +268,7 @@ fn write_as(owner: isize, c: &Clip, secret: bool) -> bool {
                 }
             }
         }
-        match c {
+        let written = match c {
             Clip::Text(t) => put(CF_UNICODETEXT.0 as u32, &t.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<_>>()),
             Clip::Files(f) => {
                 // DROPFILES: offset 20, unicode names, a double zero at the end.
@@ -278,8 +284,46 @@ fn write_as(owner: isize, c: &Clip, secret: bool) -> bool {
                 let plain = crate::image::decode(b, 0).is_ok_and(|p| put(CF_DIB.0 as u32, &as_dib(&p)));
                 put(RegisterClipboardFormatW(PNG), b) || plain
             }
+        };
+        if written && expire {
+            let seq = GetClipboardSequenceNumber();
+            if seq != 0 {
+                crate::util::thread("expire-code", move || {
+                    std::thread::sleep(std::time::Duration::from_secs(30));
+                    if let Some(_held) = Open::new(owner) {
+                        if GetClipboardSequenceNumber() == seq {
+                            let _ = EmptyClipboard();
+                        }
+                    }
+                });
+            }
         }
+        written
     }
+}
+
+/// One subscription per share sheet. A later share removes the previous handler.
+pub fn share_picture(owner: isize, image: windows::Storage::Streams::RandomAccessStreamReference) -> Result<()> {
+    use windows::ApplicationModel::DataTransfer::{DataRequestedEventArgs, DataTransferManager};
+    use windows::Foundation::TypedEventHandler;
+    thread_local! {static ACTIVE:std::cell::RefCell<Option<(DataTransferManager,i64)>>=const{std::cell::RefCell::new(None)};}
+    let hwnd = HWND(owner as _);
+    let interop = factory::<DataTransferManager, IDataTransferManagerInterop>()?;
+    let manager: DataTransferManager = unsafe { interop.GetForWindow(hwnd)? };
+    if let Some((old, token)) = ACTIVE.take() {
+        let _ = old.RemoveDataRequested(token);
+    }
+    let token = manager.DataRequested(&TypedEventHandler::<DataTransferManager, DataRequestedEventArgs>::new(move |_, args| {
+        let data = args.ok()?.Request()?.Data()?;
+        data.Properties()?.SetTitle(&HSTRING::from("Screenshot"))?;
+        data.SetBitmap(&image)
+    }))?;
+    if let Err(e) = unsafe { interop.ShowShareUIForWindow(hwnd) } {
+        let _ = manager.RemoveDataRequested(token);
+        return Err(e);
+    }
+    ACTIVE.set(Some((manager, token)));
+    Ok(())
 }
 
 #[cfg(test)]

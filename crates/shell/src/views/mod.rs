@@ -14,7 +14,7 @@ pub mod welcome;
 pub mod widgets;
 
 use crate::state::*;
-use crate::ui::{Ctx, Ui};
+use crate::ui::{g, Ctx, Kind, Ui};
 use smooth_compose::painter::Shared;
 
 /// Parts of the state. A view is painted again only when one of its parts changed.
@@ -64,6 +64,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::StartFolder(_) => st.start_folder().map_or_else(|| tr("Folder").into(), |f| f.name.clone()),
         What::Calendar => tr("Calendar").into(),
         What::Start => tr("Start").into(),
+        What::Reply => tr("Reply").into(),
         What::Code => tr("Login code").into(),
         What::Clips => tr("Clipboard").into(),
         What::Shot => tr("Screenshot").into(),
@@ -91,7 +92,7 @@ pub fn topics(w: &What) -> u32 {
     use smooth_core::config::Island as I;
     use topic::*;
     match w {
-        What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS | KEYBOARD | WEATHER,
+        What::Island(I::Pill) => PILL | PRIVACY | NET | APPS | POWER | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS | KEYBOARD | WEATHER,
         What::Island(I::Status) => CLOCK | SECOND | NET | SOUND | POWER | WEATHER | PRIVACY | KEYBOARD,
         What::Island(I::Tray) | What::Widget(I::Tray) => TRAY | ICONS,
         What::Island(I::ShowDesktop) => 0,
@@ -112,6 +113,7 @@ pub fn topics(w: &What) -> u32 {
         What::Player => MEDIA | SOUND | ICONS | VIEW,
         What::Start | What::StartFolder(_) => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Calendar => AGENDA | CLOCK | EDIT | VIEW,
+        What::Reply => VIEW | EDIT | PRIVACY,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
         What::Shot => PILL | LISTS | ICONS | VIEW,
@@ -208,6 +210,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Calendar => home::month_size(st, ctx),
         What::Start => start::size(st, ctx),
         What::StartFolder(_) => start::folder_size(st, ctx),
+        What::Reply => (396.0, 142.0),
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(ctx),
         What::Shot => clips::shot_size(st),
@@ -254,6 +257,19 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Calendar => home::month(ui),
         What::Start => start::draw(ui),
         What::StartFolder(_) => start::folder(ui),
+        What::Reply => {
+            use smooth_core::i18n::tr;
+            if !ui.st.private() {
+                if let Some(n) = &ui.st.live.reply {
+                    let mut area = ui.p.area().inset(18.0, 13.0);
+                    let mut head = area.cut_top(30.0);
+                    ui.icon_button(head.cut_right(28.0), g::CLOSE, tr("Close"), Act::Close);
+                    ui.text(&format!("{} · {}", n.app, n.title), head, 13.0, 600, ui.c.text);
+                    ui.field(area.cut_top(40.0), Field::Reply, tr("Reply"), None, 13.0);
+                    ui.button(area.cut_bottom(30.0).cut_right(86.0), None, tr("Send"), Kind::Normal, Act::Submit(Field::Reply));
+                }
+            }
+        }
         What::Code => bar::code(ui),
         What::Clips => clips::draw(ui),
         What::Shot => clips::shot(ui),

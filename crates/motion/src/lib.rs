@@ -138,11 +138,13 @@ pub enum Speed {
     #[default]
     Normal,
     Snappy,
+    Rate(u16),
 }
 
 /// Every duration and spring in the shell comes from here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Motion {
+    pub bounce: i16,
     pub style: Style,
     pub speed: Speed,
     /// No animations are wanted: everything arrives at once.
@@ -155,13 +157,14 @@ impl Motion {
             Speed::Relaxed => 0.72,
             Speed::Normal => 1.0,
             Speed::Snappy => 1.4,
+            Speed::Rate(r) => r as f32 / 100.0,
         }
     }
     fn spring(&self, omega: f32, zeta: f32) -> Option<Spring> {
         if self.reduced {
             return None;
         }
-        let zeta = if self.style == Style::Calm { 1.0 } else { zeta };
+        let zeta = if self.style == Style::Calm { 1.0 } else { (zeta - self.bounce as f32 / 250.0).clamp(0.5, 1.0) };
         Some(Spring::new(omega * self.k(), zeta))
     }
     fn time(&self, ms: f32) -> Duration {

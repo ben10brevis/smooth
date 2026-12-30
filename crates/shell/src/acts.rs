@@ -306,6 +306,82 @@ impl App {
             Act::Timer(s) => self.timer(Timer::new(s, false)),
             Act::Focus => self.timer(Timer::new(self.st.cfg.home.focus_minutes * 60, true)),
             Act::Stopwatch => self.timer(Timer::up(Duration::ZERO)),
+            Act::TimerReset => {
+                if let Some(t) = &self.st.timer {
+                    self.timer(if t.counts_up() { Timer::up(Duration::ZERO) } else { Timer::new(t.total, t.focus) });
+                }
+            }
+            Act::MixApp(id) => {
+                self.open(What::Quick(Quick::Main), Some(at.monitor), None);
+                self.st.live.mix = Some(id);
+                self.st.mixer = true;
+                self.dirty |= topic::VIEW;
+            }
+            Act::Remind => {
+                if let Some(t) = self.st.toast.take() {
+                    let due = Instant::now() + Duration::from_secs(3600);
+                    self.st.live.reminders.insert(0, (due, t));
+                    self.at(Tick::Reminder, due);
+                    self.say(tr("Reminder set"), tr("In 1 hour"));
+                }
+            }
+            Act::Reply(id) => {
+                if self.st.private() {
+                    return;
+                }
+                if let Some(n) = self.st.note(id).cloned().filter(|n| n.tools.reply.is_some()) {
+                    self.open(What::Reply, Some(at.monitor), None);
+                    self.st.live.reply = Some(n);
+                    self.st.toast = None;
+                    self.st.drafts.insert(Field::Reply, TextBox::default());
+                    self.set_field(Some(Field::Reply));
+                    self.dirty |= topic::NOTES | topic::VIEW;
+                }
+            }
+            Act::Respond(id, end) => {
+                if self.st.cfg.alerts.privacy || self.run.hands_off {
+                    return;
+                }
+                if let Some(n) = self.st.note(id) {
+                    if let Some(args) = if end { &n.tools.end } else { &n.tools.stop } {
+                        jobs::respond(&self.link, id, n.aumid.clone(), args.clone(), None);
+                    }
+                }
+            }
+            Act::SharePicture(path) => {
+                if self.run.hands_off || self.st.private() {
+                    return;
+                }
+                let link = self.link.clone();
+                let monitor = at.monitor;
+                util::thread("share-picture", move || {
+                    let image = windows::Storage::StorageFile::GetFileFromPathAsync(&windows::core::HSTRING::from(path))
+                        .and_then(|op| op.join())
+                        .and_then(|file| windows::Storage::Streams::RandomAccessStreamReference::CreateFromFile(&file))
+                        .ok();
+                    link.send(jobs::Msg::SharePicture(monitor, image));
+                });
+            }
+            Act::Transform(id, mode) => {
+                if self.st.cfg.alerts.local_ai && !self.st.live.thinking && !self.st.private() && !self.run.hands_off {
+                    if let Some(StashKind::Text(text)) = self.st.stash.get(id).map(|s| &s.kind) {
+                        if text.len() > 32000 {
+                            self.say(tr("Clipboard"), tr("Text is too long"));
+                            return;
+                        }
+                        self.st.live.thinking = true;
+                        jobs::transform(&self.link, text.clone(), mode);
+                        self.say("Ollama", tr("Working locally"));
+                    }
+                }
+            }
+            Act::Undo => {
+                if let Some(item) = self.st.live.undo.take() {
+                    self.keep(item);
+                }
+                self.st.toast = None;
+                self.dirty |= topic::NOTES;
+            }
             Act::TimerPause => {
                 if let Some(t) = &mut self.st.timer {
                     if t.paused.is_some() {
@@ -361,10 +437,18 @@ impl App {
                 self.forget_pictures(vec![]);
             }
             Act::StashDelete(id) => {
+                self.st.live.undo = self.st.stash.get(id).map(|i| i.kind.clone()).filter(|k| matches!(k, StashKind::Text(_) | StashKind::Files(_)) && !self.st.private());
+                if self.st.live.undo.is_some() {
+                    self.say(tr("Removed from clipboard history"), "");
+                    if let Some(t) = &mut self.st.toast {
+                        t.to = To::Undo;
+                    }
+                }
                 let gone = self.st.stash.remove(id);
                 self.forget_pictures(gone);
             }
             Act::StashClear => {
+                self.st.live.undo = None;
                 let gone = self.st.stash.clear();
                 self.forget_pictures(gone);
             }
@@ -434,7 +518,15 @@ impl App {
                 self.st.toast = None;
                 self.dirty |= topic::NOTES;
             }
+            Act::Choose(a) => {
+                self.st.live.selected = Some(a);
+                self.st.live.hover = None;
+                self.dirty |= topic::PILL;
+            }
             Act::CopyCode => {
+                if self.st.private() || self.st.in_use.shared || smooth_platform::privacy::shared() {
+                    return;
+                }
                 if let Some(c) = self.st.code.clone() {
                     if self.copy_code(&c.digits) {
                         self.st.code = Some(Code { copied: true, until: Instant::now() + Duration::from_millis(1800), ..c });
@@ -860,7 +952,7 @@ impl App {
             self.close(true);
         }
     }
-    fn dismiss(&mut self, id: u32) {
+    pub fn dismiss(&mut self, id: u32) {
         // Windows may have filed the message of a tray icon under a number of its own.
         let shown = self.st.toast.as_ref().map(|t| &t.note).filter(|n| n.id == 0 && id == 0);
         if let Some(filed) = shown.and_then(|c| self.st.notes.iter().find(|n| self.st.same_message(c, n))).map(|n| n.id) {
@@ -902,7 +994,7 @@ impl App {
         clipboard::write(self.link_host(), &clipboard::Clip::Text(t.into()))
     }
     fn copy_code(&self, t: &str) -> bool {
-        self.run.hands_off || clipboard::write_secret(self.link_host(), t)
+        self.run.hands_off || clipboard::write_code(self.link_host(), t, self.st.cfg.alerts.clear_codes)
     }
     /// Remember what was picked for what was typed.
     pub fn chose(&mut self, h: &Hit) {
@@ -950,6 +1042,18 @@ impl App {
             a.dirty |= topic::EDIT;
         };
         match f {
+            Field::Reply => {
+                if text.is_empty() || self.st.private() || self.run.hands_off {
+                    return;
+                }
+                if let Some(n) = self.st.live.reply.take() {
+                    if let Some((key, args)) = n.tools.reply {
+                        jobs::respond(&self.link, n.id, n.aumid, args, Some((key, text)));
+                        clear(self);
+                        self.close(false);
+                    }
+                }
+            }
             Field::Search | Field::Filter | Field::Clips | Field::Find => {}
             Field::FolderName => self.set_field(None),
             Field::Todo | Field::Agenda => {

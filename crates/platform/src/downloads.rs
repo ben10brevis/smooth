@@ -35,7 +35,7 @@ pub fn stop() {
     WATCH.fetch_add(1, Relaxed);
 }
 /// Sleeps until a name in the folder changes.
-pub fn watch(post: Post<Download>) {
+pub fn watch(post: Post<Download>, progress: Post<(String, u64, u64)>) {
     let me = WATCH.fetch_add(1, Relaxed) + 1;
     crate::util::thread("downloads", move || {
         let Some(dir): Option<PathBuf> = crate::apps::known_dir(&FOLDERID_Downloads) else { return };
@@ -44,14 +44,35 @@ pub fn watch(post: Post<Download>) {
         // Windows wants it aligned like this.
         let mut buffer = vec![0u32; 4096];
         let mut from = String::new();
+        let mut samples = std::collections::HashMap::<String, (std::time::Instant, u64)>::new();
         loop {
             let mut n = 0;
-            let r = unsafe { ReadDirectoryChangesW(folder, buffer.as_mut_ptr().cast(), size_of_val(&buffer[..]) as u32, false, FILE_NOTIFY_CHANGE_FILE_NAME, Some(&mut n), None, None) };
+            let r = unsafe {
+                ReadDirectoryChangesW(folder, buffer.as_mut_ptr().cast(), size_of_val(&buffer[..]) as u32, false, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_SIZE, Some(&mut n), None, None)
+            };
             if r.is_err() || WATCH.load(Relaxed) != me {
                 break;
             }
             let bytes: Vec<u8> = buffer.iter().flat_map(|w| w.to_le_bytes()).take(n as usize).collect();
             for (action, name) in changes(&bytes) {
+                if matches!(action, FILE_ACTION_REMOVED | FILE_ACTION_RENAMED_OLD_NAME) && samples.remove(&name).is_some() {
+                    progress((name.clone(), 0, 0));
+                }
+                if action == FILE_ACTION_MODIFIED && [".part", ".crdownload", ".download"].iter().any(|s| name.ends_with(s)) {
+                    let now = std::time::Instant::now();
+                    if samples.len() > 128 {
+                        samples.retain(|_, (at, _)| at.elapsed().as_secs() < 30);
+                    }
+                    if samples.get(&name).is_none_or(|(at, _)| at.elapsed().as_secs() >= 1) {
+                        if let Ok(m) = dir.join(&name).metadata() {
+                            let size = m.len();
+                            let speed = samples.insert(name.clone(), (now, size)).map_or(0, |(t, last)| (size.saturating_sub(last) as f64 / now.duration_since(t).as_secs_f64()) as u64);
+                            if size > 0 {
+                                progress((name.clone(), size, speed));
+                            }
+                        }
+                    }
+                }
                 match action {
                     FILE_ACTION_RENAMED_OLD_NAME => from = name,
                     FILE_ACTION_RENAMED_NEW_NAME if complete(&std::mem::take(&mut from), &name) => {

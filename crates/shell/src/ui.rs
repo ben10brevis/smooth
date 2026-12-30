@@ -313,12 +313,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             None => {
                 self.p.fill(r, radius, self.c.accent.alpha(strength));
                 if r.w > 8.0 && r.h > 8.0 {
-                    self.p.stroke(
-                        r.inset(0.5, 0.5),
-                        (radius - 0.5).max(0.0),
-                        1.0,
-                        Color::WHITE.alpha(if self.c.dark { 0.24 } else { 0.55 }),
-                    );
+                    self.p.stroke(r.inset(0.5, 0.5), (radius - 0.5).max(0.0), 1.0, Color::WHITE.alpha(if self.c.dark { 0.24 } else { 0.55 }));
                 }
             }
         }
@@ -567,12 +562,7 @@ fn plate(p: &Painter, c: &Palette, r: Rect, radius: f32, col: Color) {
         None => {
             p.fill(r, radius, col);
             if r.w > 8.0 && r.h > 8.0 {
-                p.stroke(
-                    r.inset(0.5, 0.5),
-                    (radius - 0.5).max(0.0),
-                    1.0,
-                    Color::WHITE.alpha(if c.dark { 0.16 } else { 0.45 }),
-                );
+                p.stroke(r.inset(0.5, 0.5), (radius - 0.5).max(0.0), 1.0, Color::WHITE.alpha(if c.dark { 0.16 } else { 0.45 }));
             }
         }
     }

@@ -12,6 +12,7 @@ use windows::Win32::System::Threading::*;
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct InUse {
+    pub shared: bool,
     /// Program paths or app ids.
     pub microphone: Vec<String>,
     pub camera: Vec<String>,
@@ -155,16 +156,17 @@ pub fn watch(post: Post<InUse>) {
             for v in [&mut now.microphone, &mut now.camera] {
                 v.retain(|p| !p.to_lowercase().contains("\\windows\\system32\\"));
             }
+            now.shared = shared();
             if now != last {
                 last = now.clone();
                 post(now.clone());
             }
-            let woke = WaitForMultipleObjects(&[cam, mic], false, INFINITE);
+            let woke = WaitForMultipleObjects(&[cam, mic], false, 2000);
             if woke == WAIT_FAILED {
                 return;
             }
             seen = woke == WAIT_OBJECT_0;
-            heard = !seen;
+            heard = woke.0 == WAIT_OBJECT_0.0 + 1;
         }
     });
 }

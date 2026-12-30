@@ -121,8 +121,10 @@ pub struct Glass {
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
     /// Cached `(frame_seq, x, y, w, h, radius_q, dark, params)` so steady frames skip GPU readback.
-    last_liquid: RefCell<Option<(u64, i32, i32, u32, u32, i32, bool, GlassParams)>>,
+    last_liquid: RefCell<Option<LiquidFrame>>,
 }
+
+type LiquidFrame = (u64, i32, i32, u32, u32, i32, bool, GlassParams);
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
 
@@ -407,7 +409,7 @@ impl Glass {
         if self.liquid.visual.IsVisible().unwrap_or(false) && *self.last_liquid.borrow() == Some(key) {
             return Ok(true);
         }
-        if let Some(res) = engine.render_rect_with(s.rect.x, s.rect.y, w, h, s.radius, dark, params, |px| {
+        if let Some(res) = engine.render_rect_with((s.rect.x, s.rect.y), (w, h), s.radius, dark, params, |px| {
             self.liquid.paint(w as f32, h as f32, 1.0, |p| p.raw(w, h, px))?;
             self.liquid.stretch()?;
             self.liquid.visual.SetIsVisible(true)?;

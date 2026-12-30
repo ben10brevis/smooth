@@ -36,6 +36,7 @@ pub struct Note {
     /// The tray icon it came with, whose program wants to know about a click.
     pub tray: Option<crate::tray::Icon>,
     /// It waits for an answer, which only the banner of Windows can take.
+    pub tools: smooth_core::toast::Tools,
     pub asks: bool,
 }
 impl Note {
@@ -122,6 +123,7 @@ fn notes(db: &Db, now: i64, booted: i64, known: &[Note]) -> Option<Vec<Note>> {
             at: at.parse::<i64>().unwrap_or(0) / SECOND - EPOCH,
             face: face(&xml),
             source: source(&xml, &values),
+            tools: smooth_core::toast::tools(&xml),
             asks: asks(&xml),
             tray: None,
         });
@@ -153,6 +155,7 @@ fn ask(n: &UserNotification) -> Result<Note> {
         click: None,
         source: None,
         // There is no telling, so Windows had better show it.
+        tools: Default::default(),
         asks: true,
         tray: None,
     })
@@ -174,11 +177,19 @@ fn by_name(class: &GUID) -> bool {
     crate::util::reg_text(HKEY_CURRENT_USER, &format!(r"Software\Classes\CLSID\{{{class:?}}}"), "").is_some_and(|name| name == "Electron Notification Activator")
 }
 fn tell(class: &GUID, aumid: &str, words: &str) -> Result<()> {
+    activate(class, aumid, words, None)
+}
+pub fn respond(aumid: &str, words: &str, input: Option<(&str, &str)>) -> bool {
+    crate::apps::listener(aumid).is_some_and(|class| activate(&class, aumid, words, input).is_ok())
+}
+fn activate(class: &GUID, aumid: &str, words: &str, input: Option<(&str, &str)>) -> Result<()> {
     unsafe {
         let who: INotificationActivationCallback = CoCreateInstance(class, None, CLSCTX_LOCAL_SERVER)?;
         // It may come to the front.
         let _ = CoAllowSetForegroundWindow(&who, None);
-        who.Activate(&HSTRING::from(aumid), &HSTRING::from(words), &[])
+        let pair = input.map(|(k, v)| (HSTRING::from(k), HSTRING::from(v)));
+        let data = pair.as_ref().map(|(k, v)| windows::Win32::UI::Notifications::NOTIFICATION_USER_INPUT_DATA { Key: PCWSTR(k.as_ptr()), Value: PCWSTR(v.as_ptr()) });
+        who.Activate(&HSTRING::from(aumid), &HSTRING::from(words), data.as_slice())
     }
 }
 
@@ -228,10 +239,12 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             post(Event::Denied);
         }
         // Subscribe to live WinRT toast events so WhatsApp/Telegram/UWP notifications arrive before SQLite WAL flushes.
-        let _token = l.NotificationChanged(&TypedEventHandler::<UserNotificationListener, UserNotificationChangedEventArgs>::new(move |_, _| {
-            let _ = tx_live.send(Cmd::Look);
-            Ok(())
-        })).ok();
+        let _token = l
+            .NotificationChanged(&TypedEventHandler::<UserNotificationListener, UserNotificationChangedEventArgs>::new(move |_, _| {
+                let _ = tx_live.send(Cmd::Look);
+                Ok(())
+            }))
+            .ok();
         let mut last: Vec<Note> = vec![];
         // Since when it cannot be read, and when to ask Windows instead.
         let (mut late, mut asks): (Option<Instant>, _) = (None, Asks::default());
@@ -399,7 +412,20 @@ mod tests {
         ] {
             db.rows(sql, 0).unwrap();
         }
-        let known = Note { id: 9, app: "Some app".into(), aumid: "Some.App".into(), title: String::new(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false };
+        let known = Note {
+            id: 9,
+            app: "Some app".into(),
+            aumid: "Some.App".into(),
+            title: String::new(),
+            body: String::new(),
+            at: 0,
+            face: None,
+            click: None,
+            source: None,
+            tray: None,
+            tools: Default::default(),
+            asks: false,
+        };
         let all = notes(&db, 1000, 500 * SECOND, std::slice::from_ref(&known)).unwrap();
         assert_eq!(all.iter().map(|n| n.id).collect::<Vec<_>>(), [1, 3, 4, 8], "2 has run out, 5 is no toast, 6 and 7 are from before the restart");
         assert_eq!(all[0], Note { id: 1, title: "Hi".into(), body: "there".into(), at: 900, ..known });

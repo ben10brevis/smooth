@@ -335,6 +335,10 @@ fn keys_of(p: Page) -> &'static [&'static str] {
         Page::Look => &[
             "look.theme",
             "look.glass",
+            "look.thickness",
+            "look.elasticity",
+            "look.rate",
+            "look.adaptive",
             "look.preset",
             "look.refraction",
             "look.edge_rim",
@@ -461,6 +465,12 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "alerts.only_ours",
             "alerts.flashing",
             "alerts.screen",
+            "alerts.mask_codes",
+            "alerts.clear_codes",
+            "alerts.privacy",
+            "alerts.activities",
+            "alerts.shake",
+            "alerts.local_ai",
             "alerts.codes",
             "alerts.over_full",
             "alerts.seconds",
@@ -575,9 +585,7 @@ fn look(l: &mut List) {
             l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
         }
         if cfg.look.glass == Glass::Live && st.look.transparency {
-            let preset_opt = |label: &'static str, p: smooth_core::config::GlassPreset| -> (&'static str, bool, Rc<dyn Fn(&mut Config)>) {
-                (tr(label), cfg.look.preset == p, Rc::new(move |c| p.apply(&mut c.look)))
-            };
+            let preset_opt = |label: &'static str, p: smooth_core::config::GlassPreset| -> Pick<'static> { (tr(label), cfg.look.preset == p, Rc::new(move |c| p.apply(&mut c.look))) };
             l.pick(
                 tr("Liquid glass"),
                 tr("Refraction and edge preset"),
@@ -588,6 +596,27 @@ fn look(l: &mut List) {
                     preset_opt("Prism", smooth_core::config::GlassPreset::Prism),
                 ],
             );
+            l.pick(
+                tr("Material"),
+                "",
+                &[
+                    preset_opt("Clear", smooth_core::config::GlassPreset::Clear),
+                    preset_opt("Crystal", smooth_core::config::GlassPreset::Crystal),
+                    preset_opt("Tinted", smooth_core::config::GlassPreset::Tinted),
+                ],
+            );
+            if let Some(q) = l.row(tr("Live preview"), "", 245.0) {
+                let c = l.ui.c;
+                let preview = rect(q.right() - 228., q.cy() - 18., 228., 36.);
+                let round = 18. * cfg.look.corners / 100.;
+                l.ui.plate(preview, round, c.accent.alpha(cfg.look.tint * 0.45));
+                l.ui.p.stroke(preview, round, 0.5 + cfg.look.thickness as f32 / 65., c.text.alpha(cfg.look.edge_rim * 0.28));
+                l.ui.p.icon(g::TIMER, rect(preview.x + 10., preview.y, 30., 36.), 15., c.text);
+                l.ui.center("12:45", preview, 14., 600, c.text);
+                l.ui.p.ring(preview.right() - 24., preview.cy(), 9., 2., 0.72, c.accent, c.track);
+            }
+            l.amount(tr("Thickness"), &percent(cfg.look.thickness as f32), cfg.look.thickness as f32 / 100.0, Slide::Thickness);
+            l.toggle(tr("Adaptive tint"), tr("Follow the foreground app or wallpaper"), cfg.look.adaptive, |c| c.look.adaptive ^= true);
             l.amount(tr("Refraction"), &format!("{:.0}", cfg.look.refraction), cfg.look.refraction / 45.0, Slide::Refraction);
             l.amount(tr("Edge rim"), &format!("{:.2}", cfg.look.edge_rim), cfg.look.edge_rim / 1.6, Slide::EdgeRim);
             l.amount(tr("Color split"), &format!("{:.1}", cfg.look.chroma), cfg.look.chroma / 14.0, Slide::Chroma);
@@ -619,8 +648,19 @@ fn look(l: &mut List) {
         }
         return;
     }
-    l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
+    l.pick(
+        tr("Character"),
+        "",
+        picks!(cfg.look.style, look.style; tr("Fluid") => MotionStyle::Springy, tr("Elastic") => MotionStyle::Elastic, tr("Silk") => MotionStyle::Silk, tr("Minimal") => MotionStyle::Calm),
+    );
     l.pick(tr("Speed"), "", picks!(cfg.look.speed, look.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));
+    let rate = match cfg.look.speed {
+        MotionSpeed::Relaxed => 72,
+        MotionSpeed::Snappy => 140,
+        MotionSpeed::Normal => cfg.look.rate,
+    };
+    l.amount(tr("Animation rate"), &format!("{:.2}×", rate as f32 / 100.0), (rate as f32 - 50.0) / 150.0, Slide::Rate);
+    l.amount(tr("Elasticity"), &percent(cfg.look.elasticity as f32), cfg.look.elasticity as f32 / 100.0, Slide::Elasticity);
     l.toggle(tr("Scroll long titles"), "", cfg.look.marquee, |c| c.look.marquee ^= true);
 }
 
@@ -943,7 +983,7 @@ fn apps(l: &mut List) {
         let v = (cfg.bar.growth - Bar::GROWTH_MIN) / (Bar::GROWTH_MAX - Bar::GROWTH_MIN);
         l.amount(tr("How much they grow"), &smooth_core::i18n::percent((cfg.bar.growth * 100.0).round() as u8), v, Slide::Growth);
     }
-    if cfg.look.style == MotionStyle::Springy {
+    if cfg.look.style != MotionStyle::Calm {
         l.toggle(tr("Let icons hop"), tr("On a click, while an app starts and when it wants attention"), cfg.bar.hop, |c| c.bar.hop ^= true);
     }
     l.toggle(tr("Round off square icons"), "", cfg.bar.round_icons, |c| c.bar.round_icons ^= true);
@@ -1104,6 +1144,12 @@ fn alerts(l: &mut List) {
     }
     l.pick(tr("For how long"), "", picks!(cfg.alerts.seconds, alerts.seconds; tr("4 s") => 4, tr("6 s") => 6, tr("10 s") => 10, tr("20 s") => 20));
     l.toggle(tr("Over full screen"), tr("New ones and login codes also show over a video or a game"), cfg.alerts.over_full, |c| c.alerts.over_full ^= true);
+    l.toggle(tr("Mask codes until hover"), "", cfg.alerts.mask_codes, |c| c.alerts.mask_codes ^= true);
+    l.toggle(tr("Clear copied codes after 30 seconds"), "", cfg.alerts.clear_codes, |c| c.alerts.clear_codes ^= true);
+    l.toggle(tr("Privacy mode"), "", cfg.alerts.privacy, |c| c.alerts.privacy ^= true);
+    l.toggle(tr("Live activities"), "", cfg.alerts.activities, |c| c.alerts.activities ^= true);
+    l.toggle(tr("Shake to dismiss"), "", cfg.alerts.shake, |c| c.alerts.shake ^= true);
+    l.toggle(tr("Clipboard tools with local Ollama"), "", cfg.alerts.local_ai, |c| c.alerts.local_ai ^= true);
     l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
     l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
     l.toggle(tr("Downloads"), tr("A file waits in the pill once it is complete, to be opened or dragged away"), cfg.alerts.downloads, |c| c.alerts.downloads ^= true);

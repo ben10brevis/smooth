@@ -37,6 +37,7 @@ pub enum What {
     Calendar,
     Start,
     StartFolder(u32),
+    Reply,
     Code,
     /// What was copied, to choose from.
     Clips,
@@ -158,6 +159,7 @@ pub enum Tab {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
+    Reply,
     Search,
     FolderName,
     Todo,
@@ -191,6 +193,9 @@ pub enum Slide {
     Refraction,
     EdgeRim,
     Chroma,
+    Thickness,
+    Elasticity,
+    Rate,
     Blur,
     Shadows,
     Corners,
@@ -287,6 +292,14 @@ pub enum Act {
     Media(os::media::Cmd),
     Timer(i64),
     Focus,
+    TimerReset,
+    Reply(u32),
+    Respond(u32, bool),
+    Remind,
+    Undo,
+    MixApp(String),
+    Transform(u64, u8),
+    SharePicture(String),
     TimerPause,
     TimerStop,
     Stopwatch,
@@ -320,6 +333,7 @@ pub enum Act {
     /// Show all notifications of a sender, or only the newest again.
     Unfold(String),
     NotesClear,
+    Choose(crate::activity::Activity),
     CopyCode,
     Day(Date),
     Forecast(usize),
@@ -464,6 +478,7 @@ pub struct Toast {
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum To {
+    Undo,
     /// Whoever sent it.
     Sender,
     /// A thread of T3 Code.
@@ -549,6 +564,7 @@ const SILENCE: Duration = Duration::from_secs(300);
 /// What the pill is showing while closed; the first that applies.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pill {
+    Live(crate::activity::Activity),
     /// Agents that wait or work, when there is nothing else to tell.
     Agents,
     Volume,
@@ -675,6 +691,7 @@ pub struct State {
     pub toast: Option<Toast>,
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
+    pub live: crate::activity::Live,
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
@@ -879,6 +896,7 @@ impl State {
             notes_denied: false,
             unfolded: None,
             toast: None,
+            live: Default::default(),
             code: None,
             shot: None,
             volume_until: None,
@@ -947,6 +965,9 @@ impl State {
     }
     /// Whether things move, or are where they belong at once.
     pub fn moves(&self) -> bool {
+        if self.live.gaming {
+            return false;
+        }
         match self.cfg.look.animations {
             Animations::Windows => self.look.animations,
             Animations::On => true,
@@ -955,6 +976,9 @@ impl State {
     }
     /// Whether to go easy on the battery: calm, with the wallpaper as glass, and nothing that keeps moving.
     pub fn saving(&self) -> bool {
+        if self.live.gaming {
+            return true;
+        }
         match self.cfg.look.saving {
             Saving::Windows => self.saver != 0,
             Saving::Always => true,
@@ -1050,6 +1074,9 @@ impl State {
     /// The list of notifications: the newest of each sender with the others behind it. With one sender there is nothing
     /// to keep apart.
     pub fn note_rows(&self) -> Vec<NoteRow> {
+        if self.private() {
+            return vec![];
+        }
         let from: Vec<_> = self.notes.iter().map(|n| format!("{}\n{}\n{}", self.sender(n), n.app, n.source.as_deref().unwrap_or(""))).collect();
         let groups = smooth_core::toast::groups(&from);
         let row = |i| NoteRow { i, behind: vec![], group: None, open: false };
@@ -1234,6 +1261,9 @@ impl State {
     }
     /// The corner of that screen that has a card for the newest notification now.
     pub fn card(&self, monitor: isize) -> Option<Corner> {
+        if self.private() {
+            return None;
+        }
         let there = self.tells(monitor) && self.toast.as_ref().is_some_and(|t| t.until > Instant::now());
         Some(self.cfg.alerts.card).filter(|c| there && *c != Corner::Off)
     }
@@ -1246,7 +1276,7 @@ impl State {
             Pill::Light
         } else if self.keyboard_until.is_some_and(|t| t > now) && self.keyboard.layout().is_some() {
             Pill::Keyboard
-        } else if self.hint.as_ref().is_some_and(|h| h.until > now) {
+        } else if !self.private() && self.hint.as_ref().is_some_and(|h| h.until > now) && self.code.is_none() && self.toast.is_none() {
             Pill::Hint
         } else {
             self.pill_below(monitor)
@@ -1255,6 +1285,12 @@ impl State {
     /// What it shows when that moment is over.
     pub fn pill_below(&self, monitor: isize) -> Pill {
         let now = Instant::now();
+        if self.private() {
+            return self.pill_rest();
+        }
+        if !self.in_use.shared && self.tells(monitor) && self.code.as_ref().is_some_and(|c| c.until > now) {
+            return Pill::Code;
+        }
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now && self.tells(monitor) && self.cfg.alerts.card == Corner::Off);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         if shot.is_some() && shot > toast {
@@ -1262,9 +1298,7 @@ impl State {
             Pill::Shot
         } else if toast.is_some() {
             Pill::Toast
-        } else if self.tells(monitor) && self.code.as_ref().is_some_and(|c| c.until > now) {
-            Pill::Code
-        } else if self.music().is_some() && self.song_until.is_some_and(|t| t > now) {
+        } else if self.live.selected.is_none() && self.music().is_some() && self.song_until.is_some_and(|t| t > now) {
             Pill::Media
         } else {
             self.pill_rest()
@@ -1272,6 +1306,12 @@ impl State {
     }
     /// What it shows when nothing has just happened. That can last for hours.
     pub fn pill_rest(&self) -> Pill {
+        if let Some(p) = self.activity_rest() {
+            return p;
+        }
+        if self.private() {
+            return if self.timer.is_some() { Pill::Timer } else { Pill::Idle };
+        }
         if self.timer.is_some() {
             Pill::Timer
         } else if self.music().is_some_and(|t| t.playing || self.keys.is_some_and(|k| k.hold)) {
@@ -1326,7 +1366,7 @@ impl State {
     }
     /// Whether the pill stays off the bar, as it has nothing to say.
     pub fn pill_away(&self, monitor: isize) -> bool {
-        self.cfg.pill.at_rest == AtRest::Nothing && self.pill(monitor) == Pill::Idle
+        self.cfg.pill.at_rest == AtRest::Nothing && self.pill(monitor) == Pill::Idle && self.activities().is_empty()
     }
     /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {
@@ -1432,6 +1472,30 @@ pub mod tests {
         st
     }
     #[test]
+    fn live_selection_survives_alerts_and_stops_when_its_source_leaves() {
+        use crate::activity::Activity;
+        let mut st = with(vec![]);
+        st.cfg.alerts.activities = true;
+        st.timer = Some(Timer::new(90, false));
+        st.live.mic = Some(Instant::now());
+        st.live.selected = Some(Activity::Timer);
+        assert_eq!(st.pill(0), Pill::Timer);
+        st.code = Some(Code { digits: "123456".into(), from: "Test".into(), copied: false, until: Instant::now() + Duration::from_secs(45) });
+        assert_eq!(st.pill(0), Pill::Code);
+        st.in_use.shared = true;
+        assert!(st.activities().contains(&Activity::Share));
+        assert_ne!(st.pill(0), Pill::Code);
+        st.in_use.shared = false;
+        st.code = None;
+        assert_eq!(st.pill(0), Pill::Timer);
+        st.timer = None;
+        assert_eq!(st.pill(0), Pill::Live(Activity::Microphone));
+        st.cfg.alerts.privacy = true;
+        assert_eq!(st.pill(0), Pill::Idle);
+        assert!(st.note_rows().is_empty());
+    }
+
+    #[test]
     fn movement_and_saving_follow_windows_unless_told_otherwise() {
         let mut st = with(vec![]);
         for windows in [true, false] {
@@ -1479,6 +1543,7 @@ pub mod tests {
             face: None,
             click: None,
             source: None,
+            tools: Default::default(),
             asks: false,
             tray: None,
         };
@@ -1551,8 +1616,20 @@ pub mod tests {
     #[test]
     fn a_stale_notification_click_cannot_open_a_different_toast() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
-        let note =
-            |id| os::notify::Note { id, app: String::new(), aumid: String::new(), title: String::new(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false };
+        let note = |id| os::notify::Note {
+            id,
+            app: String::new(),
+            aumid: String::new(),
+            title: String::new(),
+            body: String::new(),
+            at: 0,
+            face: None,
+            click: None,
+            source: None,
+            tray: None,
+            tools: Default::default(),
+            asks: false,
+        };
         st.notes.push(note(1));
         st.toast = Some(Toast { note: note(2), until: Instant::now(), to: To::Sender });
         assert_eq!(st.note(1), Some(&note(1)));
@@ -1584,7 +1661,20 @@ pub mod tests {
     #[test]
     fn news_is_in_the_pill_or_on_a_card() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
-        let note = os::notify::Note { id: 1, app: "a".into(), aumid: String::new(), title: "b".into(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false };
+        let note = os::notify::Note {
+            id: 1,
+            app: "a".into(),
+            aumid: String::new(),
+            title: "b".into(),
+            body: String::new(),
+            at: 0,
+            face: None,
+            click: None,
+            source: None,
+            tray: None,
+            tools: Default::default(),
+            asks: false,
+        };
         st.toast = Some(Toast { note, until: Instant::now() + Duration::from_secs(60), to: To::Sender });
         assert!(st.pill(1) == Pill::Toast && st.card(1).is_none());
         st.cfg.alerts.card = Corner::TopRight;

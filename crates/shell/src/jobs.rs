@@ -71,6 +71,10 @@ pub enum Msg {
     Copied(Copied),
     /// Pictures dropped on the bar that were no files, and the text that came with them.
     Brought(Vec<Copied>, Option<String>),
+    SharePicture(isize, Option<windows::Storage::Streams::RandomAccessStreamReference>),
+    Transformed(Option<String>),
+    Responded(u32, bool),
+    Downloading((String, u64, u64)),
     Downloaded(os::downloads::Download),
     /// Can Windows read words in pictures?
     Reads(bool),
@@ -816,6 +820,41 @@ pub fn load_settings(link: &Link) {
             link.send(Msg::Loaded(std::fs::read_to_string(p).ok().and_then(|t| Config::given(&t)).map(Box::new)));
         }
     });
+}
+
+pub fn respond(link: &Link, id: u32, app: String, args: String, reply: Option<(String, String)>) {
+    let link = link.clone();
+    thread("respond", move || {
+        let input = reply.as_ref().map(|(key, value)| (key.as_str(), value.as_str()));
+        link.send(Msg::Responded(id, os::notify::respond(&app, &args, input)));
+    });
+}
+
+/// Only the selected entry goes to the loopback endpoint. No proxy, redirects or remote fallback.
+fn ollama(text: &str, mode: u8) -> Option<String> {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    let task = ["Summarize concisely", "Translate into English", "Rewrite clearly, preserving meaning"].get(mode as usize)?;
+    let body = serde_json::to_vec(&serde_json::json!({"model":"llama3.2","stream":false,"prompt":format!("{task}. Return only the result for this text:\n{text}")})).ok()?;
+    let timeout = std::time::Duration::from_secs(90);
+    let mut socket = TcpStream::connect_timeout(&([127, 0, 0, 1], 11434).into(), std::time::Duration::from_secs(2)).ok()?;
+    socket.set_read_timeout(Some(timeout)).ok()?;
+    socket.set_write_timeout(Some(timeout)).ok()?;
+    write!(socket, "POST /api/generate HTTP/1.0\r\nHost: 127.0.0.1:11434\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n", body.len()).ok()?;
+    socket.write_all(&body).ok()?;
+    let mut result = String::new();
+    socket.take(2_000_000).read_to_string(&mut result).ok()?;
+    let (headers, value) = result.split_once("\r\n\r\n")?;
+    if headers.split_whitespace().nth(1) != Some("200") {
+        return None;
+    }
+    let json: serde_json::Value = serde_json::from_str(value).ok()?;
+    let answer = json["response"].as_str()?.trim();
+    (!answer.is_empty()).then(|| answer.into())
+}
+pub fn transform(link: &Link, text: String, mode: u8) {
+    let link = link.clone();
+    thread("local-clipboard", move || link.send(Msg::Transformed(ollama(&text, mode))));
 }
 
 #[cfg(test)]

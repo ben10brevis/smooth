@@ -451,6 +451,8 @@ pub fn shot(ui: &mut Ui) {
     let keep = if i.pinned { (g::UNPIN, tr("Unpin")) } else { (g::PIN, tr("Keep")) };
     let read = (st.reads == Some(true)).then(|| (g::TEXT, tr("Copy the text in it"), Act::Words(p.into())));
     for (glyph, label, act) in [
+        ('\u{E72D}', tr("Share"), Act::SharePicture(p.into())),
+        (g::COPY, tr("Copy"), Act::StashCopy(i.id)),
         (g::DELETE, tr("Delete"), Act::StashDelete(i.id)),
         (keep.0, keep.1, Act::StashPin(i.id)),
         (g::FOLDER, tr("Show in folder"), Act::Reveal(p.into())),
