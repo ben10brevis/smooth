@@ -37,6 +37,8 @@ pub enum What {
     Calendar,
     Start,
     StartFolder(u32),
+    Rename(String),
+    Markup,
     Reply,
     Code,
     /// What was copied, to choose from.
@@ -74,6 +76,7 @@ pub enum Quick {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
+    Spaces,
     App(String),
     /// An app with an icon for each window, and this one.
     One(String, isize),
@@ -159,6 +162,7 @@ pub enum Tab {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
+    Alias,
     Reply,
     Search,
     FolderName,
@@ -240,6 +244,14 @@ impl Act {
 /// What happens when something is clicked.
 #[derive(Clone)]
 pub enum Act {
+    Markup(String),
+    Mark(u8),
+    Canvas,
+    Space(u8, bool),
+    Organize,
+    Diagnostics,
+    Alias(String),
+    Snap(isize, u8),
     None,
     Open(What),
     Toggle(What),
@@ -300,6 +312,7 @@ pub enum Act {
     MixApp(String),
     Transform(u64, u8),
     SharePicture(String),
+    ShareFile(String),
     TimerPause,
     TimerStop,
     Stopwatch,
@@ -382,6 +395,7 @@ pub enum Act {
     RunDialog,
     /// As administrator?
     Terminal(bool),
+    Record,
     Url(String),
     Reveal(String),
     /// Take a file off the list of those opened last. The file itself stays.
@@ -1107,6 +1121,9 @@ impl State {
         smooth_core::tasks::match_app("", &exe, &apps).map_or(exe, |i| self.apps[i].id.clone())
     }
     pub fn app_name(&self, id: &str) -> String {
+        if let Some(name) = self.cfg.general.aliases.get(id) {
+            return name.clone();
+        }
         if let Some(a) = self.app(id) {
             return a.name.clone();
         }
@@ -1417,7 +1434,7 @@ impl State {
         t.windows.iter().any(|w| self.attention.contains(w)) || self.agents.iter().flatten().any(|a| a.phase.waits() && here(a))
     }
     /// The first event starting within the hour, own ones included.
-    fn next_event(&self) -> Option<(i64, &str)> {
+    pub fn next_event(&self) -> Option<(i64, &str)> {
         let events = self.events.iter().filter(|e| !e.all_day).map(|e| (e.start, e.title.as_str()));
         // Without a time they are kept at midnight.
         let own = self.own.iter().filter(|e| minutes(e.start) != 0).map(|e| (e.start, e.title.as_str()));

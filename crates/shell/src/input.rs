@@ -385,7 +385,7 @@ impl App {
             s.hit(&self.st, x, y).is_some() || s.on_band(&self.st, x, y)
         };
         let back = c.home.contains(x as f32, y as f32) || self.screens.iter().any(glass);
-        c.to = if back { None } else { wins::landing(c.win, x, y) };
+        c.to = if back { None } else { wins::edge_landing(c.win, x, y, self.st.cfg.general.snap) };
         self.shown.cargo = Some(c);
         if self.dirty == 0 {
             // Nothing else has changed, so there is no need to look at everything.
@@ -830,11 +830,32 @@ impl App {
         let grab = std::mem::replace(&mut self.grab, Grab::None);
         win::capture(None);
         match grab {
-            Grab::Press { win, slot, place, label, window, button: b, shift, pin, .. } if win == h && b == button => {
+            Grab::Press { win, slot, place, label, window, button: b, shift, pin, x: px, y: py, .. } if win == h && b == button => {
                 self.squeeze(n, slot, false);
                 self.feel(n, slot, place, None);
                 let hit = self.screens[n].hit(&self.st, x, y);
                 let Some((spot, from)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
+                if button == Button::Left && matches!(spot.act, Act::Mark(5)) {
+                    if let Some(editor) = &mut self.st.live.editor {
+                        editor.apply(from, (px, py), (x, y));
+                        self.dirty |= topic::VIEW;
+                    }
+                    return;
+                }
+                if button == Button::Left && (x - px).hypot(y - py) > 10. {
+                    if let Some(a) = spot.tile {
+                        let target = hit.and_then(|(sl, p)| self.screens[n].spot(sl, p?)).and_then(|(s, _)| s.tile);
+                        if let Some(b) = target.filter(|b| a.wide() == b.wide() && a != *b) {
+                            self.set(|c| {
+                                let ts = &mut c.quick.tiles;
+                                if let (Some(i), Some(j)) = (ts.iter().position(|t| *t == a), ts.iter().position(|t| *t == b)) {
+                                    ts.swap(i, j);
+                                }
+                            });
+                        }
+                        return;
+                    }
+                }
                 // The page may have changed in the meantime; then this is a different button.
                 if hit != Some((slot, Some(place))) || spot.label != label || window_of(&spot.act) != window {
                     return;
@@ -1116,6 +1137,21 @@ impl App {
         }
     }
     fn drop_app(&mut self, n: usize, _id: &str) {
+        let (x, y) = self.pointer();
+        let columns = self.st.cfg.general.snap;
+        if columns >= 2 {
+            let s = &self.screens[n];
+            if y < s.m.y + 48 || x < s.m.x + 36 || x > s.m.x + s.m.w - 36 {
+                if let Some(id) = s.surface(Slot::Bar(Island::Apps)).and_then(|v| v.page.out.spots.iter().find(|p| p.drag.as_deref() == Some(_id))).and_then(|p| p.act.app()) {
+                    if let Some(w) = self.st.windows_on(id, s.m.id).first() {
+                        let col = ((x - s.m.x) as f32 * columns as f32 / s.m.w as f32) as u8;
+                        if let Some(target) = wins::split_window(w.hwnd, col, columns) {
+                            wins::move_to(w.hwnd, &target);
+                        }
+                    }
+                }
+            }
+        }
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.held = None);
         self.dirty |= topic::APPS;
         let pins: Vec<String> = self.st.order.iter().filter(|o| self.st.pins().contains(o)).cloned().collect();

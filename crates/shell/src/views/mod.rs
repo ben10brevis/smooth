@@ -67,6 +67,8 @@ pub fn title(st: &State, w: &What) -> String {
         What::Reply => tr("Reply").into(),
         What::Code => tr("Login code").into(),
         What::Clips => tr("Clipboard").into(),
+        What::Rename(_) => "Rename app".into(),
+        What::Markup => "Edit screenshot".into(),
         What::Shot => tr("Screenshot").into(),
         What::Update => tr("New version").into(),
         What::Quick(_) => tr("Quick settings").into(),
@@ -116,6 +118,8 @@ pub fn topics(w: &What) -> u32 {
         What::Reply => VIEW | EDIT | PRIVACY,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
+        What::Rename(_) => VIEW | EDIT,
+        What::Markup => VIEW | PRIVACY,
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
         What::Switcher => VIEW | ICONS | EDIT,
@@ -210,9 +214,10 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Calendar => home::month_size(st, ctx),
         What::Start => start::size(st, ctx),
         What::StartFolder(_) => start::folder_size(st, ctx),
-        What::Reply => (396.0, 142.0),
+        What::Rename(_) | What::Reply => (396.0, 142.0),
         What::Code => bar::CODE_SIZE,
         What::Clips => clips::size(ctx),
+        What::Markup => ((ctx.w - 30.).min(820.), (ctx.h - 120.).min(560.)),
         What::Shot => clips::shot_size(st),
         What::Update => update::size(st, sh, ctx),
         What::Switcher => switcher::size(st, ctx),
@@ -257,6 +262,14 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Calendar => home::month(ui),
         What::Start => start::draw(ui),
         What::StartFolder(_) => start::folder(ui),
+        What::Rename(_) => {
+            let mut r = ui.p.area().inset(18., 14.);
+            let mut head = r.cut_top(30.);
+            ui.icon_button(head.cut_right(28.), g::CLOSE, "Close", Act::Close);
+            ui.text("App name · clear to reset", head, 13., 600, ui.c.text);
+            ui.field(r.cut_top(40.), Field::Alias, "App name", None, 13.);
+            ui.button(r.cut_bottom(30.).cut_right(80.), None, "Save", Kind::Normal, Act::Submit(Field::Alias));
+        }
         What::Reply => {
             use smooth_core::i18n::tr;
             if !ui.st.private() {
@@ -272,6 +285,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         What::Code => bar::code(ui),
         What::Clips => clips::draw(ui),
+        What::Markup => crate::markup::draw(ui),
         What::Shot => clips::shot(ui),
         What::Update => update::draw(ui),
         What::Switcher => switcher::draw(ui),

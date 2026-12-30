@@ -20,6 +20,7 @@ cbuffer Params : register(b0) {
     float4 uGlass;   // x = refraction (px), y = chromaticSplit (px), z = blur (px), w = rimStrength
     float4 uTint;    // opacity, bevel width, adaptive mix
     float4 uAccent;
+    float4 uPointer;
 };
 
 Texture2D<float4> gDesktop : register(t0);
@@ -148,6 +149,8 @@ float4 PSMain(VSOut i) : SV_Target {
     float diagBot = saturate(dot(nrm, normalize(float2(0.7, 0.7))) * 0.5 + 0.5);
     float spec = exp(-abs(edgeDist - 1.1) * 1.15) * (0.08 + 0.24 * pow(diagTop, 2.0) + 0.10 * pow(diagBot, 2.0));
     float hairline = smoothstep(-1.5, -0.1, sd) * 0.22;
+    float2 delta = uRect.xy + i.uv * size - uPointer.xy;
+    spec += uPointer.z * 0.48 * exp(-dot(delta, delta) / 12500.0) * exp(-edgeDist * 0.26);
     glass += (kitInner * 0.65 + spec + hairline) * uGlass.w;
 
     glass = saturate(glass);
@@ -163,13 +166,14 @@ pub struct GlassParams {
     pub blur: f32,
     pub thickness: f32,
     pub adaptive: f32,
+    pub pointer: [f32; 4],
     pub accent: [f32; 4],
     pub tint: f32,
 }
 
 impl Default for GlassParams {
     fn default() -> Self {
-        Self { refraction: 33.0, edge_rim: 1.25, chroma: 2.0, blur: 2.0, thickness: 1.0, adaptive: 0.0, accent: [0.; 4], tint: 0.132 }
+        Self { refraction: 33.0, edge_rim: 1.25, chroma: 2.0, blur: 2.0, thickness: 1.0, adaptive: 0.0, pointer: [0.; 4], accent: [0.; 4], tint: 0.132 }
     }
 }
 
@@ -181,6 +185,7 @@ struct ShaderParams {
     glass: [f32; 4],
     tint: [f32; 4],
     accent: [f32; 4],
+    pointer: [f32; 4],
 }
 
 struct TargetCache {
@@ -402,6 +407,7 @@ impl LiquidEngine {
                 screen: [*sw as f32, *sh as f32, radius, if dark { 1.0 } else { 0.0 }],
                 glass: [p.refraction, p.chroma, p.blur, p.edge_rim],
                 accent: p.accent,
+                pointer: p.pointer,
                 tint: [p.tint, p.thickness, p.adaptive, 0.0],
             };
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();

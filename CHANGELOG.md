@@ -3,6 +3,37 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.2
+
+### Start
+Rename shortcuts and find them by alias. Smart folders groups loose pins by category.
+
+### Taskbar and windows
+Shrink icons when a window is maximized. Snap windows left or right, or choose a two-, three- or four-column grid for dropping window previews.
+
+### Quick settings
+Drag tiles to swap positions, fit three to five tiles across a row and start a recording with the Windows Snipping Tool shortcut on supported systems.
+
+### Notifications
+Smooth checks live Windows notifications directly and recognizes WhatsApp updates that reuse a notification ID, including when the main window is closed. WhatsApp still needs to be running in the background and sending Windows notifications.
+
+Choose sender sounds and animations, undo a swipe dismissal and schedule quiet hours from 10 PM to 7 AM. Enable notification search to find current alerts by typing 'notes ' followed by a keyword in Start. Check notification access in Settings → General.
+
+### Smooth Canvas
+Drag desktop cards into place for your calendar, weather, system resources, network, battery, notes, music and GitHub activity. Right-click a card to open its related panel.
+
+### Liquid Glass
+Pick glass presets for individual islands and try cursor reflections, adaptive transparency and automatic light and dark themes.
+
+### Screenshots and sharing
+Add arrows, highlights or blur to a screenshot or clipboard image, undo edits and copy the result. Share a file from the clipboard through Windows Share.
+
+### Performance and updates
+Set the glass refresh limit between 30 and 120 Hz, check Smooth CPU and memory use in Canvas, opt into beta releases or restore the Windows taskbar by exiting Smooth.
+
+### Spaces and commands
+Save a workspace with its app positions, dock, quick settings and appearance. Restoring a space can reopen recognized apps and reposition their windows. It leaves other apps running. Enable Smooth Command to use Alt + Space for Start search.
+
 ## 0.7.1
 
 ### A more useful pill

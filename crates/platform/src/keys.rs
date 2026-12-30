@@ -55,6 +55,7 @@ pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static SAME_APP: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
+pub static COMMAND: AtomicBool = AtomicBool::new(false);
 pub static SEARCH: AtomicBool = AtomicBool::new(false);
 pub static NOTES: AtomicBool = AtomicBool::new(false);
 /// Whether anybody wants to know of `Key::Language`: 1 for another language, 2 also for another way to write the same one.
@@ -322,6 +323,10 @@ impl Machine {
             // Its release alone may belong to a press from before Alt.
             self.alt_kept |= down;
             return Verdict { swallow: true, mask: false, key: down.then_some(Key::SwitchApp(self.shift)) };
+        }
+        if v == VK_SPACE && self.alt && !self.win && !self.shift && !self.down[VK_LCONTROL.0 as usize] && !self.down[VK_RCONTROL.0 as usize] && !on.locked && COMMAND.load(Relaxed) {
+            self.alt_kept |= down;
+            return Verdict { swallow: true, mask: false, key: (down && !was).then_some(Key::Search) };
         }
         // Ctrl+Esc is the standard Windows fallback for Start; Ctrl+Shift+Esc stays Task Manager.
         if (on.win || on.win_only) && !on.their_start && v == VK_ESCAPE && !self.win && !self.alt && !self.shift && (self.down[VK_LCONTROL.0 as usize] || self.down[VK_RCONTROL.0 as usize]) {

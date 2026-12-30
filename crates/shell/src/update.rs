@@ -46,10 +46,24 @@ pub fn clean_beside(exe: &Path) {
     }
 }
 
-pub fn look(link: &Link) {
+pub fn look(link: &Link, beta: bool) {
     let link = link.clone();
     thread("update", move || {
-        link.send(Msg::Release(match web::get(&format!("https://api.github.com/repos/{REPO}/releases/latest")) {
+        let endpoint = if beta { "releases?per_page=15" } else { "releases/latest" };
+        link.send(Msg::Release(match web::get(&format!("https://api.github.com/repos/{REPO}/{endpoint}")) {
+            Ok(t) if beta => serde_json::from_str::<Vec<serde_json::Value>>(&t)
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|mut v| {
+                    if v.get("prerelease")?.as_bool()? {
+                        let tag = v.get("tag_name")?.as_str()?.split('-').next()?.to_owned();
+                        v["tag_name"] = tag.into();
+                        v["prerelease"] = false.into();
+                    }
+                    release::read(&v.to_string())
+                })
+                .max_by_key(|r| r.version)
+                .map_or(Answer::Nothing, Answer::Newest),
             Ok(t) => release::read(&t).map_or(Answer::Nothing, Answer::Newest),
             Err(e) if web::missing(&e) => Answer::Nothing,
             Err(_) => Answer::Silence,

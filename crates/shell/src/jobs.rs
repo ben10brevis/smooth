@@ -42,6 +42,7 @@ pub static GITHUB: Turn = Turn(AtomicU64::new(0));
 
 /// Everything that arrives from other threads. A number in front is the turn it belongs to.
 pub enum Msg {
+    Card(usize),
     /// What is pinned in the Start menu of Windows, if it tells.
     StartPins(Option<Vec<smooth_core::tasks::Shortcut>>),
     Key(os::keys::Key),
@@ -71,6 +72,7 @@ pub enum Msg {
     Copied(Copied),
     /// Pictures dropped on the bar that were no files, and the text that came with them.
     Brought(Vec<Copied>, Option<String>),
+    ShareFile(isize, Option<windows::core::AgileReference<windows::Storage::StorageFile>>),
     SharePicture(isize, Option<windows::Storage::Streams::RandomAccessStreamReference>),
     Transformed(Option<String>),
     Responded(u32, bool),

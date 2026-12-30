@@ -545,6 +545,9 @@ pub fn body(ui: &mut Ui) {
                 ui.sender(n, r.cut_left(34.0).center(32.0, 32.0));
                 r.cut_left(10.0);
                 let close = r.cut_right(30.0).center(28.0, 28.0);
+                if n.tools.reply.is_some() {
+                    ui.icon_button(r.cut_right(30.).center(28., 28.), g::EDIT, tr("Reply"), Act::Reply(n.id));
+                }
                 if row.open || row.behind.is_empty() {
                     ui.icon_button(close, g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
                 } else {

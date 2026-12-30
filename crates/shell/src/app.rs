@@ -55,6 +55,8 @@ fn measure_every(on_bar: bool, opened: bool, game: bool, looks: u32) -> Option<u
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    Workspace,
+    Dismiss,
     Minute,
     Second,
     /// The next second on the clock of the bar.
@@ -708,6 +710,9 @@ impl App {
     }
 
     fn refresh(&mut self, dirty: u32) {
+        if self.st.live.canvas {
+            crate::canvas::update(&self.st);
+        }
         let mut failed = false;
         let mut whole = dirty == topic::ALL;
         for s in &mut self.screens {
@@ -787,7 +792,7 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        if let Some(ms) = measure_every(self.shows(Island::meter), widget.is_some_and(Island::meter), self.game, self.looks) {
+        if let Some(ms) = measure_every(self.st.live.canvas || self.shows(Island::meter), widget.is_some_and(Island::meter), self.game, self.looks) {
             if !self.waiting(Tick::Stats) {
                 self.after(Tick::Stats, ms);
             }
@@ -845,6 +850,7 @@ impl App {
                 },
             );
         } else if (card || self.progress()) && playing
+            || self.st.live.canvas
             || self.st.code.is_some()
             || (self.st.cfg.alerts.activities && (self.st.live.ticking() || self.st.notes.iter().any(|n| n.tools.stop.is_some() || n.tools.end.is_some())))
         {
@@ -896,6 +902,10 @@ impl App {
             Tick::StartGroup => self.arm_start_group(),
             Tick::Minute => {
                 let was = std::mem::replace(&mut self.st.now, util::local_now());
+                if self.st.cfg.general.night && crate::desktop::night(was) != crate::desktop::night(self.st.now) {
+                    self.look();
+                    self.restyle();
+                }
                 let was_day = was.div_euclid(86_400);
                 self.remind(was);
                 self.dirty |= topic::CLOCK | topic::AGENDA;
@@ -912,7 +922,12 @@ impl App {
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
             Tick::Clock => {
+                let night = crate::desktop::night(self.st.now);
                 self.st.now = util::local_now();
+                if self.st.cfg.general.night && night != crate::desktop::night(self.st.now) {
+                    self.look();
+                    self.restyle();
+                }
                 self.dirty |= topic::SECOND;
                 // Right when the second changes, or the clock would now and then skip one.
                 let into = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_millis());
@@ -939,9 +954,9 @@ impl App {
                     disks: disks || disk,
                     disk_activity: disks || disk && self.st.cfg.bar.disk == DiskShows::Activity,
                     adapter: self.st.cfg.bar.adapter.clone(),
-                    gpu: card || gpu,
+                    gpu: self.st.live.canvas || card || gpu,
                     card: self.st.cfg.bar.card.clone(),
-                    celsius: card || gpu && self.st.cfg.bar.gpu == GpuShows::Temperature,
+                    celsius: self.st.live.canvas || card || gpu && self.st.cfg.bar.gpu == GpuShows::Temperature,
                     top: match widget {
                         Some(Island::Memory) => Some(stats::By::Memory),
                         Some(Island::Cpu) => Some(stats::By::Cpu),
@@ -1126,7 +1141,7 @@ impl App {
             Tick::Update => {
                 if self.st.cfg.general.updates {
                     if !self.st.update.busy() {
-                        crate::update::look(&self.link);
+                        crate::update::look(&self.link, self.st.cfg.general.beta);
                     }
                     self.after(Tick::Update, LOOK);
                 }
@@ -1176,6 +1191,8 @@ impl App {
             }
             Tick::TrayMenu => self.tray_foreground(true),
             Tick::Start => self.replace_start(),
+            Tick::Dismiss => self.finish_dismiss(),
+            Tick::Workspace => self.place_workspace(),
             Tick::Charge => {
                 if self.st.live.charging.is_some_and(|(t, _)| t.elapsed() < Duration::from_millis(1250)) && self.st.moves() && !self.st.saving() {
                     self.after(Tick::Charge, 32);
@@ -1717,6 +1734,22 @@ impl App {
                 self.st.desks = d;
                 self.dirty |= topic::APPS;
             }
+            Msg::Card(index) => {
+                if index == 5 {
+                    self.st.tab = Tab::Todo;
+                }
+                let view = match index {
+                    0 => What::Calendar,
+                    1 => What::Weather,
+                    2 => What::Widget(Island::Cpu),
+                    3 => What::Widget(Island::Network),
+                    4 => What::Quick(Quick::Power),
+                    6 => What::Player,
+                    7 => What::Widget(Island::Github),
+                    _ => What::Home,
+                };
+                self.open(view, None, None);
+            }
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
             Msg::Numbers(n) => {
@@ -1795,6 +1828,11 @@ impl App {
                     self.dismiss(id);
                 } else {
                     self.say(tr("That did not work"), tr("Open the app to continue"));
+                }
+            }
+            Msg::ShareFile(monitor, file) => {
+                if !st.private() && !self.screen(monitor).zip(file).is_some_and(|(s, f)| os::clipboard::share_file(s.input, f).is_ok()) {
+                    self.say("Share", "Could not share this file");
                 }
             }
             Msg::SharePicture(monitor, image) => {
@@ -2031,10 +2069,14 @@ impl App {
         smooth_core::i18n::set_language(smooth_core::i18n::resolve(&cfg.general.language, sys.language));
         smooth_core::i18n::set_typed(&util::typed_languages());
         self.gfx.shared.set_locale(smooth_core::i18n::tag());
-        let dark = match cfg.look.theme {
-            Theme::Dark => true,
-            Theme::Light => false,
-            Theme::Auto => sys.dark,
+        let dark = if cfg.general.night {
+            crate::desktop::night(self.st.now)
+        } else {
+            match cfg.look.theme {
+                Theme::Dark => true,
+                Theme::Light => false,
+                Theme::Auto => sys.dark,
+            }
         };
         let accent = match cfg.look.accent.as_str() {
             "windows" => sys.accent.map(|c| smooth_core::color::readable(smooth_core::color::rgb(c))),
@@ -2303,11 +2345,12 @@ impl App {
         // The list of Windows does the job when ours has nothing to show.
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
+        keys::COMMAND.store(on && g.command, Relaxed);
         keys::SEARCH.store(g.search_key, Relaxed);
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
         let locks = self.st.cfg.pill.changes;
         keys::LOCKS.store(on && locks, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks) {
+        if win_only || alt_tab || on && (g.command || g.win_key || g.media_keys || clips || locks) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -2920,6 +2963,7 @@ impl App {
         let Some(p) = self.shown.panel.take() else { return };
         self.cover();
         match p.what {
+            What::Markup => self.st.live.editor = None,
             What::Reply => {
                 self.st.live.reply = None;
                 self.st.drafts.remove(&Field::Reply);
@@ -3045,6 +3089,13 @@ impl App {
             notify::Event::All(v, new) => {
                 self.st.notes_denied = false;
                 self.st.notes = v;
+                if let Some(n) = &self.st.live.dismissed {
+                    if self.st.notes.iter().any(|p| p.id == n.id && p.title == n.title && p.body == n.body && p.at == n.at) {
+                        self.st.notes.retain(|p| p.id != n.id);
+                    } else {
+                        self.st.live.dismissed = None;
+                    }
+                }
                 // Redact login codes in notification history after offering the original once.
                 if !new.is_empty() {
                     self.banner.told(Instant::now());
@@ -3080,7 +3131,10 @@ impl App {
         self.st.private() || (self.st.cfg.alerts.quiet_shared && os::privacy::shared())
     }
     pub fn quiet(&self) -> bool {
-        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none()) || self.shared()
+        self.st.cfg.general.scheduled && crate::desktop::quiet_hours(util::local_now())
+            || self.st.cfg.alerts.do_not_disturb
+            || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
+            || self.shared()
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
@@ -3118,6 +3172,9 @@ impl App {
             }
         }
         if self.st.cfg.alerts.in_pill && !self.quiet() {
+            if let Some(tone) = self.st.cfg.general.sounds.get(&n.aumid) {
+                os::audio::alert(*tone);
+            }
             self.st.toast = Some(Toast { note: n, until: Instant::now() + secs, to: To::Sender });
             self.st.told_on = self.teller();
             self.dirty |= topic::NOTES;
@@ -3445,7 +3502,7 @@ impl App {
         if !self.st.update.busy() {
             self.st.update.stage = Stage::Looking;
             self.dirty |= topic::UPDATE;
-            crate::update::look(&self.link);
+            crate::update::look(&self.link, self.st.cfg.general.beta);
         }
         if self.st.cfg.general.updates {
             // The only start there is when this was switched on after the program had started.
@@ -3575,7 +3632,11 @@ impl App {
         if was.look.adaptive != now.look.adaptive {
             self.st.live.tint = None;
         }
-        if was.look != now.look || was.general.language != now.general.language || was.bar.round_icons != now.bar.round_icons {
+        if was.general != now.general {
+            self.take_keys();
+            self.dirty = topic::ALL;
+        }
+        if was.general != now.general || was.look != now.look || was.general.language != now.general.language || was.bar.round_icons != now.bar.round_icons {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);
             }
@@ -3780,6 +3841,9 @@ impl App {
     }
 
     pub fn quit(&mut self) {
+        if self.st.live.canvas {
+            self.st.live.canvas = crate::canvas::toggle(&self.link);
+        }
         self.quit = true;
     }
     fn leave(&mut self) {

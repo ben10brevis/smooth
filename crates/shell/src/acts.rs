@@ -106,6 +106,81 @@ impl App {
         let done = chosen && brings_nothing(&a);
         match a {
             Act::None | Act::Slide(_) => {}
+            Act::Space(n, save) => {
+                self.st.live.placed.clear();
+                self.space(n, save);
+            }
+            Act::Snap(h, col) => {
+                if let Some(l) = wins::split_window(h, col, 2) {
+                    wins::move_to(h, &l);
+                }
+            }
+            Act::Organize => self.organize(),
+            Act::Diagnostics => {
+                let s = if self.st.notes_denied {
+                    "Windows notification access denied"
+                } else if !self.st.cfg.reads_notifications() {
+                    "Listening disabled"
+                } else if self.quiet() {
+                    "Quiet mode or screen sharing"
+                } else if !self.st.cfg.alerts.in_pill {
+                    "Popup alerts disabled"
+                } else {
+                    "Listening for Windows notifications"
+                };
+                self.say("Smooth", s);
+            }
+            Act::Alias(id) => {
+                let name = self.st.app_name(&id);
+                self.open(What::Rename(id), Some(at.monitor), None);
+                self.st.drafts.insert(Field::Alias, TextBox::new(&name));
+                self.set_field(Some(Field::Alias));
+            }
+            Act::Markup(path) => {
+                if !self.st.private() {
+                    match smooth_platform::image::load(&path, 4096) {
+                        Ok(p) => {
+                            self.open(What::Markup, Some(at.monitor), None);
+                            self.st.live.editor = Some(crate::markup::Editor::new(p));
+                            self.dirty |= topic::VIEW;
+                        }
+                        Err(_) => self.say("Markup", "Could not open the image"),
+                    }
+                }
+            }
+            Act::Mark(mode) => {
+                let owner = self.link_host();
+                if !self.st.private() {
+                    if let Some(e) = &mut self.st.live.editor {
+                        match mode {
+                            0..=2 => e.mode = mode,
+                            3 => {
+                                if let Some(prev) = e.undo.take() {
+                                    e.image = prev;
+                                }
+                            }
+                            4 if !self.run.hands_off => {
+                                let b = &e.image;
+                                let ok = clipboard::write(owner, &clipboard::Clip::Image(smooth_platform::image::Pixels { w: b.w, h: b.h, bgra: b.bgra.clone() }));
+                                if ok {
+                                    self.close(false);
+                                } else {
+                                    self.say("Markup", "Clipboard unavailable");
+                                }
+                            }
+                            _ => {}
+                        }
+                        self.dirty |= topic::VIEW;
+                    }
+                }
+            }
+            Act::Canvas => {
+                if !self.run.hands_off {
+                    self.close(false);
+                    self.st.live.canvas = crate::canvas::toggle(&self.link);
+                    self.dirty = topic::ALL;
+                }
+            }
             Act::Open(What::Menu(m)) => {
                 let mut point = (at.x, at.y);
                 // A menu of the bar has nothing to do with the panel that is open next to it.
@@ -348,6 +423,20 @@ impl App {
                     }
                 }
             }
+            Act::ShareFile(path) => {
+                if self.run.hands_off || self.st.private() {
+                    return;
+                }
+                let monitor = at.monitor;
+                let link = self.link.clone();
+                util::thread("share-file", move || {
+                    let file = windows::Storage::StorageFile::GetFileFromPathAsync(&windows::core::HSTRING::from(path))
+                        .and_then(|op| op.join())
+                        .and_then(|file| windows::core::AgileReference::new(&file))
+                        .ok();
+                    link.send(jobs::Msg::ShareFile(monitor, file));
+                });
+            }
             Act::SharePicture(path) => {
                 if self.run.hands_off || self.st.private() {
                     return;
@@ -376,6 +465,10 @@ impl App {
                 }
             }
             Act::Undo => {
+                if let Some(n) = self.st.live.dismissed.take() {
+                    self.cancel(Tick::Dismiss);
+                    self.st.notes.insert(0, n);
+                }
                 if let Some(item) = self.st.live.undo.take() {
                     self.keep(item);
                 }
@@ -437,6 +530,7 @@ impl App {
                 self.forget_pictures(vec![]);
             }
             Act::StashDelete(id) => {
+                self.finish_dismiss();
                 self.st.live.undo = self.st.stash.get(id).map(|i| i.kind.clone()).filter(|k| matches!(k, StashKind::Text(_) | StashKind::Files(_)) && !self.st.private());
                 if self.st.live.undo.is_some() {
                     self.say(tr("Removed from clipboard history"), "");
@@ -505,6 +599,17 @@ impl App {
                     Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
                     _ => {}
                 }
+            }
+            Act::NoteDismiss(id) if id != 0 && !self.st.private() && self.st.note(id).is_some() => {
+                self.finish_dismiss();
+                self.st.live.dismissed = self.st.note(id).cloned();
+                self.st.notes.retain(|n| n.id != id);
+                self.st.live.undo = None;
+                self.say("Notification dismissed", "");
+                if let Some(t) = &mut self.st.toast {
+                    t.to = To::Undo;
+                }
+                self.later(Tick::Dismiss, self.st.cfg.alerts.seconds as u64 * 1000);
             }
             Act::NoteDismiss(id) => self.dismiss(id),
             Act::NotesDismiss(ids) => ids.into_iter().for_each(|id| self.dismiss(id)),
@@ -728,6 +833,15 @@ impl App {
                     util::run(&own.unwrap_or_else(|| util::system(r"WindowsPowerShell\v1.0\powershell.exe")), "", admin);
                 });
             }
+            Act::Record => {
+                self.expect();
+                self.close(false);
+                util::thread("record", move || {
+                    use windows::Win32::UI::Input::KeyboardAndMouse::{VK_LWIN, VK_R};
+                    std::thread::sleep(Duration::from_millis(350));
+                    smooth_platform::keys::shortcut(&[VK_LWIN, VK_SHIFT], VK_R);
+                });
+            }
             Act::Url(u) => {
                 self.expect();
                 self.close(false);
@@ -916,7 +1030,7 @@ impl App {
         self.poke(&self.st.icon_of(id, w), Poke::Hop(STEP));
         wins::activate(w);
     }
-    fn launch(&mut self, id: String, admin: bool) {
+    pub fn launch(&mut self, id: String, admin: bool) {
         self.expect();
         self.close(false);
         self.starts(&id);
@@ -951,6 +1065,12 @@ impl App {
         if self.panel() == Some(&What::Start) {
             self.close(true);
         }
+    }
+    pub fn finish_dismiss(&mut self) {
+        if let Some(n) = self.st.live.dismissed.take() {
+            self.to.notes(notify::Cmd::Remove(n.id));
+        }
+        self.cancel(Tick::Dismiss);
     }
     pub fn dismiss(&mut self, id: u32) {
         // Windows may have filed the message of a tray icon under a number of its own.
@@ -1042,6 +1162,20 @@ impl App {
             a.dirty |= topic::EDIT;
         };
         match f {
+            Field::Alias => {
+                if let Some(What::Rename(id)) = self.panel().cloned() {
+                    let name = text.chars().take(48).collect::<String>();
+                    self.set(|c| {
+                        if name.is_empty() {
+                            c.general.aliases.remove(&id);
+                        } else {
+                            c.general.aliases.insert(id, name);
+                        }
+                    });
+                    clear(self);
+                    self.close(false);
+                }
+            }
             Field::Reply => {
                 if text.is_empty() || self.st.private() || self.run.hands_off {
                     return;

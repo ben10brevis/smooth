@@ -1038,6 +1038,63 @@ pub fn says(exe: &str, what: &str) -> Option<String> {
     }
 }
 
+pub fn split_window(h: isize, column: u8, columns: u8) -> Option<Landing> {
+    unsafe {
+        let monitor = MonitorFromWindow(hwnd(h), MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        GetMonitorInfoW(monitor, &mut info).as_bool().then_some(())?;
+        let area = from(info.rcWork);
+        Some(column_landing(id_of(monitor), area, column, columns))
+    }
+}
+fn column_landing(monitor: isize, area: Rect, column: u8, columns: u8) -> Landing {
+    let n = columns.clamp(2, 4);
+    let i = column.min(n - 1) as f32;
+    let w = area.w / n as f32;
+    let left = (w * i).round();
+    let place = rect(area.x + left, area.y, (w * (i + 1.)).round() - left, area.h);
+    Landing { monitor, place, seen: place, maximized: false }
+}
+pub fn edge_landing(h: isize, x: i32, y: i32, columns: u8) -> Option<Landing> {
+    let mut target = landing(h, x, y)?;
+    if columns >= 2 {
+        unsafe {
+            let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let monitor = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+            if GetMonitorInfoW(monitor, &mut info).as_bool() {
+                let area = from(info.rcWork);
+                if x <= info.rcWork.left + 36 || x >= info.rcWork.right - 36 || y <= info.rcWork.top + 40 {
+                    let i = ((x as f32 - area.x) * columns as f32 / area.w) as u8;
+                    target = column_landing(id_of(monitor), area, i, columns);
+                }
+            }
+        }
+    }
+    Some(target)
+}
+pub fn geometry(h: isize) -> Option<[i32; 5]> {
+    unsafe {
+        let mut r = RECT::default();
+        GetWindowRect(hwnd(h), &mut r).ok()?;
+        Some([r.left, r.top, r.right - r.left, r.bottom - r.top, IsZoomed(hwnd(h)).as_bool() as i32])
+    }
+}
+pub fn restore_geometry(h: isize, [x, y, w, height, zoom]: [i32; 5]) {
+    if !(64..=32768).contains(&w) || !(40..=32768).contains(&height) {
+        return;
+    }
+    let place = rect(x as f32, y as f32, w as f32, height as f32);
+    unsafe {
+        let m = MonitorFromPoint(POINT { x: x.saturating_add(w / 2), y: y.saturating_add(height / 2) }, MONITOR_DEFAULTTONULL);
+        if !m.0.is_null() {
+            move_to(h, &Landing { monitor: id_of(m), place, seen: place, maximized: zoom != 0 });
+        }
+    }
+}
+pub fn maximized(h: isize) -> bool {
+    unsafe { IsZoomed(hwnd(h)).as_bool() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

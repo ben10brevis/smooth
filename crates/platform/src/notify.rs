@@ -55,6 +55,7 @@ pub enum Event {
 #[derive(Clone, Copy, Debug)]
 pub enum Cmd {
     Look,
+    Live(u32),
     Remove(u32),
     Clear,
     /// Something may have been written.
@@ -226,6 +227,20 @@ pub(crate) fn watch(tx: Sender<Cmd>) {
     });
 }
 
+// Grouped WhatsApp messages can replace an existing toast. Keep progress updates
+// from other apps quiet, and ignore older snapshots while Windows catches up.
+fn arrivals(previous: &[Note], current: &[Note]) -> Vec<u32> {
+    let old: std::collections::HashMap<_, _> = previous.iter().map(|n| (n.id, n)).collect();
+    current
+        .iter()
+        .filter(|n| {
+            let Some(before) = old.get(&n.id) else { return true };
+            n.at >= before.at && n.aumid.to_ascii_lowercase().contains("whatsapp") && (n.title != before.title || n.body != before.body)
+        })
+        .map(|n| n.id)
+        .collect()
+}
+
 pub fn start(post: Post<Event>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let _ = tx.send(Cmd::Look);
@@ -240,26 +255,31 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         }
         // Subscribe to live WinRT toast events so WhatsApp/Telegram/UWP notifications arrive before SQLite WAL flushes.
         let _token = l
-            .NotificationChanged(&TypedEventHandler::<UserNotificationListener, UserNotificationChangedEventArgs>::new(move |_, _| {
-                let _ = tx_live.send(Cmd::Look);
+            .NotificationChanged(&TypedEventHandler::<UserNotificationListener, UserNotificationChangedEventArgs>::new(move |_, event| {
+                let _ = tx_live.send(event.ok().and_then(|e| e.UserNotificationId()).map_or(Cmd::Look, Cmd::Live));
                 Ok(())
             }))
             .ok();
         let mut last: Vec<Note> = vec![];
         // Since when it cannot be read, and when to ask Windows instead.
         let (mut late, mut asks): (Option<Instant>, _) = (None, Asks::default());
-        let mut seen: Option<HashSet<u32>> = None;
+        let mut initialized = false;
         // The ones the user removed or cleared, kept out until Windows stops listing them.
         let mut gone: HashSet<u32> = HashSet::new();
+        let mut dismissed = std::collections::HashMap::new();
         let (mut looks, mut before) = (Looks::default(), Instant::now());
         let mut check_live = false;
         loop {
             // The change event only works for packaged apps, so see whether something was written. Now and then look
             // anyway: some run out.
+            let mut live_id = None;
             match rx.recv_timeout(if looks.quiet() { IDLE.saturating_sub(before.elapsed()) } else { TURN }) {
                 Ok(Cmd::Remove(id)) => {
                     let _ = l.RemoveNotification(id);
                     gone.insert(id);
+                    if let Some(n) = last.iter().find(|n| n.id == id) {
+                        dismissed.insert(id, n.at);
+                    }
                     looks.again();
                 }
                 Ok(Cmd::Clear) => {
@@ -267,7 +287,13 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                     for n in &last {
                         let _ = l.RemoveNotification(n.id);
                         gone.insert(n.id);
+                        dismissed.insert(n.id, n.at);
                     }
+                    looks.again();
+                }
+                Ok(Cmd::Live(id)) => {
+                    live_id = Some(id);
+                    check_live = true;
                     looks.again();
                 }
                 Ok(Cmd::Look) => {
@@ -298,7 +324,21 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             let (ids, mut now): (Vec<u32>, Vec<Note>) = match read(&last) {
                 Some(mut v) => {
                     late = None;
-                    if live_now {
+                    if let Some(id) = live_id {
+                        if !gone.contains(&id) || dismissed.contains_key(&id) {
+                            if let Ok(item) = l.GetNotification(id) {
+                                let known = v.iter().find(|n| n.id == id);
+                                if known.is_none_or(|n| n.aumid.to_ascii_lowercase().contains("whatsapp")) {
+                                    if let Ok(note) = ask(&item) {
+                                        if known.is_none_or(|n| note.at >= n.at && note.body != n.body) && !note.body.is_empty() {
+                                            v.retain(|n| n.id != id);
+                                            v.push(note);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if live_now {
                         if let Ok(list) = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join()) {
                             let have: HashSet<u32> = v.iter().map(|n| n.id).collect();
                             for item in (&list).into_iter() {
@@ -328,7 +368,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                         looks.again();
                         let Ok(list) = list else { continue };
                         ((&list).into_iter().filter_map(|n| n.Id().ok()).collect(), list.into_iter().filter_map(|n| ask(&n).ok()).collect())
-                    } else if seen.is_some() {
+                    } else if initialized {
                         if !asks.knows(&mark) {
                             looks.again();
                         }
@@ -341,14 +381,19 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                 }
             };
             still_gone(&mut gone, &ids);
+            for n in &now {
+                if dismissed.get(&n.id).is_some_and(|t| n.at > *t) && n.aumid.to_ascii_lowercase().contains("whatsapp") {
+                    gone.remove(&n.id);
+                }
+            }
+            dismissed.retain(|id, _| gone.contains(id));
             now.retain(|n| !n.title.is_empty() || !n.body.is_empty());
             // Leave out the ones the user got rid of, so a closed panel stays cleared.
             now.retain(|n| !gone.contains(&n.id));
             now.sort_by_key(|n| std::cmp::Reverse((n.at, n.id)));
-            let ids: HashSet<u32> = now.iter().map(|n| n.id).collect();
-            // What was there before we started is not news.
-            let new = seen.as_ref().map_or(vec![], |s| ids.difference(s).copied().collect());
-            seen = Some(ids);
+            // Never replay the existing notification history on startup.
+            let new = if initialized && now != last { arrivals(&last, &now) } else { vec![] };
+            initialized = true;
             // Even if there is nothing, now that it may be read.
             if std::mem::take(&mut denied) || now != last {
                 last = now.clone();
@@ -363,6 +408,31 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
 mod tests {
     use super::*;
     use windows::Win32::System::Com::*;
+
+    #[test]
+    fn grouped_whatsapp_toasts_alert_once_per_message() {
+        let message = |app: &str, body: &str, at| Note {
+            id: 42,
+            app: app.into(),
+            aumid: app.into(),
+            title: "Chat".into(),
+            body: body.into(),
+            at,
+            face: None,
+            click: None,
+            source: None,
+            tray: None,
+            tools: Default::default(),
+            asks: false,
+        };
+        let first = [message("5319275A.WhatsAppDesktop!App", "Hello", 100)];
+        let next = [message("5319275A.WhatsAppDesktop!App", "Are you there?", 100)];
+        assert_eq!(arrivals(&[], &first), [42]);
+        assert_eq!(arrivals(&first, &next), [42]);
+        assert!(arrivals(&next, &next).is_empty());
+        assert!(arrivals(&next, &[message("WhatsApp", "Old", 99)]).is_empty());
+        assert!(arrivals(&[message("Downloads", "25%", 1)], &[message("Downloads", "30%", 2)]).is_empty());
+    }
     use windows::Win32::UI::Notifications::*;
 
     /// Stands for a program that listens to clicks.

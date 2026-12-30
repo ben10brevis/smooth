@@ -322,6 +322,21 @@ pub fn island_name(i: Island) -> &'static str {
 fn keys_of(p: Page) -> &'static [&'static str] {
     match p {
         Page::General => &[
+            "general.command",
+            "general.night",
+            "general.scheduled",
+            "general.compact",
+            "general.snap",
+            "general.fps",
+            "general.density",
+            "general.beta",
+            "general.reflect",
+            "general.adaptive_light",
+            "general.history",
+            "general.materials",
+            "general.sounds",
+            "general.entrances",
+            "general.aliases",
             "general.language",
             "general.size",
             "general.clock",
@@ -527,6 +542,23 @@ fn page_rows(l: &mut List, p: Page) {
 fn general(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
+    l.section("Smooth Desktop");
+    l.button("Smooth Spaces", "Save and restore apps, layout and dock", "Spaces", Act::Open(What::Menu(Menu::Spaces)));
+    l.button("Smooth Canvas", "Desktop widgets and notes", "Open", Act::Canvas);
+    l.button("Smart folders", "Group loose Start pins by category", "Organize", Act::Organize);
+    l.button("Notification diagnostics", "Windows access and delivery settings", "Check", Act::Diagnostics);
+    l.button("Windows taskbar", "Return the taskbar and release Smooth shortcuts", "Restore", Act::Quit);
+    l.pick("Glass refresh limit", "", picks!(cfg.general.fps,general.fps;"30 Hz"=>30,"60 Hz"=>60,"90 Hz"=>90,"120 Hz"=>120));
+    l.pick("Snap columns", "Drop a window preview near an edge", picks!(cfg.general.snap,general.snap;"Off"=>0,"2"=>2,"3"=>3,"4"=>4));
+    l.pick("Quick tile size", "", picks!(cfg.general.density,general.density;"Large"=>3,"Normal"=>4,"Small"=>5));
+    l.toggle("Smooth Command · Alt + Space", "", cfg.general.command, |c| c.general.command ^= true);
+    l.toggle("Automatic light and dark themes", "", cfg.general.night, |c| c.general.night ^= true);
+    l.toggle("Quiet hours · 22:00 – 07:00", "", cfg.general.scheduled, |c| c.general.scheduled ^= true);
+    l.toggle("Shrink icons beside maximized windows", "", cfg.general.compact, |c| c.general.compact ^= true);
+    l.toggle("Include beta releases", "", cfg.general.beta, |c| c.general.beta ^= true);
+    l.toggle("Cursor reflections", "", cfg.general.reflect, |c| c.general.reflect ^= true);
+    l.toggle("Adaptive transparency", "", cfg.general.adaptive_light, |c| c.general.adaptive_light ^= true);
+    l.toggle("Search notifications from Start", "", cfg.general.history, |c| c.general.history ^= true);
     l.section(tr("Basics"));
     let all = smooth_core::i18n::locales();
     let label = smooth_core::i18n::find(&cfg.general.language).map_or(tr("Auto"), |l| l.name());
@@ -772,6 +804,28 @@ fn islands(l: &mut List) {
             l.switch(island_name(i), sub, on, act);
         }
         return;
+    }
+    if cfg.look.glass == Glass::Live {
+        l.section("Island glass");
+        for i in cfg.bar.islands() {
+            let key = format!("{i:?}");
+            let current = cfg.general.materials.get(&key).copied().unwrap_or_default();
+            let opts: Vec<Pick> = ["Default", "Clear", "Frosted", "Prism"]
+                .into_iter()
+                .enumerate()
+                .map(|(n, label)| {
+                    let key = key.clone();
+                    (
+                        label,
+                        current == n as u8,
+                        Rc::new(move |c: &mut Config| {
+                            c.general.materials.insert(key.clone(), n as u8);
+                        }) as Change,
+                    )
+                })
+                .collect();
+            l.pick(island_name(i), "", &opts);
+        }
     }
     l.section(tr("On the bar"));
     if !cfg.bar.locked {
@@ -1176,6 +1230,48 @@ fn alerts(l: &mut List) {
         );
     }
     l.section(tr("From other programs"));
+    let mut apps = std::collections::BTreeMap::new();
+    if !st.private() {
+        for n in &st.notes {
+            if !n.aumid.is_empty() {
+                apps.insert(n.aumid.clone(), n.app.clone());
+            }
+        }
+    }
+    for id in cfg.general.sounds.keys().chain(cfg.general.entrances.keys()) {
+        apps.entry(id.clone()).or_insert_with(|| st.app_name(id));
+    }
+    for (id, name) in apps {
+        let options: Vec<Pick> = ["Off", "Chime", "Bell"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, label)| {
+                let id = id.clone();
+                (
+                    label,
+                    cfg.general.sounds.get(&id).copied().unwrap_or(0) == i as u8,
+                    Rc::new(move |c: &mut Config| {
+                        c.general.sounds.insert(id.clone(), i as u8);
+                    }) as Change,
+                )
+            })
+            .collect();
+        l.pick(&name, "Additional sound", &options);
+        let styles: Vec<Pick> = [("Bloom", NoteAnim::Bloom), ("Silk", NoteAnim::Silk), ("Snap", NoteAnim::Snap)]
+            .into_iter()
+            .map(|(label, style)| {
+                let id = id.clone();
+                (
+                    label,
+                    cfg.general.entrances.get(&id).copied().unwrap_or(cfg.alerts.anim) == style,
+                    Rc::new(move |c: &mut Config| {
+                        c.general.entrances.insert(id.clone(), style);
+                    }) as Change,
+                )
+            })
+            .collect();
+        l.pick(&name, "Corner animation", &styles);
+    }
     for id in &cfg.alerts.muted {
         let k = id.clone();
         l.button(&st.app_name(id), tr("Muted"), tr("Unmute"), Act::Set(Rc::new(move |c| c.alerts.muted.retain(|x| *x != k))));

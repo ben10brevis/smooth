@@ -22,6 +22,10 @@ pub enum Activity {
 use Activity::*;
 #[derive(Default)]
 pub struct Live {
+    pub editor: Option<crate::markup::Editor>,
+    pub canvas: bool,
+    pub layout: Option<(Instant, crate::desktop::Layout)>,
+    pub placed: std::collections::HashSet<isize>,
     pub selected: Option<Activity>,
     pub hover: Option<Activity>,
     pub reveal: Option<isize>,
@@ -32,6 +36,7 @@ pub struct Live {
     pub transfers: HashMap<isize, (Instant, u8)>,
     pub download: Option<(Instant, String, u64, u64)>,
     pub shake: Option<(Instant, f32, i8, u8)>,
+    pub dismissed: Option<os::notify::Note>,
     pub undo: Option<smooth_core::stash::StashKind>,
     pub reminders: Vec<(Instant, Toast)>,
     pub reply: Option<os::notify::Note>,

@@ -304,6 +304,20 @@ fn write_inner(owner: isize, c: &Clip, secret: bool, expire: bool) -> bool {
 
 /// One subscription per share sheet. A later share removes the previous handler.
 pub fn share_picture(owner: isize, image: windows::Storage::Streams::RandomAccessStreamReference) -> Result<()> {
+    share(owner, move |data| {
+        data.Properties()?.SetTitle(&HSTRING::from("Screenshot"))?;
+        data.SetBitmap(&image)
+    })
+}
+pub fn share_file(owner: isize, file: AgileReference<windows::Storage::StorageFile>) -> Result<()> {
+    share(owner, move |data| {
+        let file = file.resolve()?;
+        data.Properties()?.SetTitle(&file.Name()?)?;
+        let items: windows_collections::IIterable<windows::Storage::IStorageItem> = vec![Some(file.cast::<windows::Storage::IStorageItem>()?)].into();
+        data.SetStorageItemsReadOnly(&items)
+    })
+}
+fn share(owner: isize, fill: impl Fn(&windows::ApplicationModel::DataTransfer::DataPackage) -> Result<()> + Send + 'static) -> Result<()> {
     use windows::ApplicationModel::DataTransfer::{DataRequestedEventArgs, DataTransferManager};
     use windows::Foundation::TypedEventHandler;
     thread_local! {static ACTIVE:std::cell::RefCell<Option<(DataTransferManager,i64)>>=const{std::cell::RefCell::new(None)};}
@@ -315,8 +329,7 @@ pub fn share_picture(owner: isize, image: windows::Storage::Streams::RandomAcces
     }
     let token = manager.DataRequested(&TypedEventHandler::<DataTransferManager, DataRequestedEventArgs>::new(move |_, args| {
         let data = args.ok()?.Request()?.Data()?;
-        data.Properties()?.SetTitle(&HSTRING::from("Screenshot"))?;
-        data.SetBitmap(&image)
+        fill(&data)
     }))?;
     if let Err(e) = unsafe { interop.ShowShareUIForWindow(hwnd) } {
         let _ = manager.RemoveDataRequested(token);

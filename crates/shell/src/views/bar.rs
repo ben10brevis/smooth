@@ -1016,7 +1016,7 @@ pub fn titles(st: &State, ctx: Ctx) -> (f32, f32) {
 
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let (c, edge) = (f.c, st.cfg.bar.edge);
-    let icon = st.cfg.bar.icon_size;
+    let icon = if st.cfg.general.compact && smooth_platform::wins::maximized(st.active) { st.cfg.bar.icon_size * 0.8 } else { st.cfg.bar.icon_size };
     let title = titles(st, ctx).0;
     f.gap(5.0);
     let tasks = st.tasks_on(ctx.monitor);

@@ -385,9 +385,9 @@ pub fn body(ui: &mut Ui) {
     for row in listed(st).chunks(cols) {
         for (app, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
             let q = r.inset(4.0, 3.0);
-            ui.spot(q, &app.name, 16.0, Act::Launch(app.id.clone())).alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
+            ui.spot(q, &ui.st.app_name(&app.id), 16.0, Act::Launch(app.id.clone())).alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
             app_icon(ui, tile_icon(q), &app.id);
-            tile_name(ui, r, &app.name);
+            tile_name(ui, r, &ui.st.app_name(&app.id));
         }
     }
 }
@@ -414,9 +414,9 @@ fn list(ui: &mut Ui, mut a: Rect) {
                 let app = all[at];
                 let by = if inside { 32.0 } else { 0.0 };
                 let r = rect(r.x + by, r.y, r.w - by, r.h);
-                ui.spot(r, &app.name, 12.0, Act::Launch(app.id.clone())).alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
+                ui.spot(r, &ui.st.app_name(&app.id), 12.0, Act::Launch(app.id.clone())).alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
                 app_icon(ui, pic.offset(by, 0.0), &app.id);
-                ui.text(&app.name, rect(text.x + by, r.y, text.w - by, r.h), 13.0, 400, c.text);
+                ui.text(&ui.st.app_name(&app.id), rect(text.x + by, r.y, text.w - by, r.h), 13.0, 400, c.text);
             }
         }
     }

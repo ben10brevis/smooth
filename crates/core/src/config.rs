@@ -270,6 +270,7 @@ pub enum Tile {
     Clipboard,
     Sleep,
     TaskManager,
+    Record,
     WindowsSettings,
 }
 
@@ -296,6 +297,7 @@ impl Tile {
         Tile::Clipboard,
         Tile::Sleep,
         Tile::TaskManager,
+        Tile::Record,
         Tile::WindowsSettings,
     ];
     /// The wide ones come first, and also say how things stand.
@@ -407,6 +409,21 @@ pub struct General {
     #[serde(deserialize_with = "percent")]
     pub size: f32,
     pub replace_taskbar: bool,
+    pub command: bool,
+    pub night: bool,
+    pub scheduled: bool,
+    pub compact: bool,
+    pub snap: u8,
+    pub fps: u8,
+    pub density: u8,
+    pub beta: bool,
+    pub reflect: bool,
+    pub adaptive_light: bool,
+    pub history: bool,
+    pub materials: BTreeMap<String, u8>,
+    pub sounds: BTreeMap<String, u8>,
+    pub entrances: BTreeMap<String, NoteAnim>,
+    pub aliases: BTreeMap<String, String>,
     pub win_key: bool,
     pub alt_tab: bool,
     pub media_keys: bool,
@@ -1140,6 +1157,21 @@ impl Default for General {
             name: String::new(),
             size: 100.0,
             replace_taskbar: true,
+            command: false,
+            night: false,
+            scheduled: false,
+            compact: false,
+            snap: 0,
+            fps: 60,
+            density: 4,
+            beta: false,
+            reflect: true,
+            adaptive_light: false,
+            history: false,
+            materials: Default::default(),
+            sounds: Default::default(),
+            entrances: Default::default(),
+            aliases: Default::default(),
             win_key: true,
             alt_tab: true,
             media_keys: true,
@@ -1493,6 +1525,9 @@ impl Config {
         for (part, limit, default) in [(&mut self.look.refraction, 45., 33.), (&mut self.look.edge_rim, 1.6, 1.25), (&mut self.look.chroma, 14., 2.), (&mut self.look.blur, 20., 2.)] {
             *part = if part.is_finite() { part.clamp(0., limit) } else { default };
         }
+        self.general.fps = self.general.fps.clamp(30, 120);
+        self.general.density = self.general.density.clamp(3, 5);
+        self.general.snap = self.general.snap.min(4);
         self.look.thickness = self.look.thickness.min(100);
         self.look.elasticity = self.look.elasticity.min(100);
         self.look.rate = self.look.rate.clamp(50, 200);

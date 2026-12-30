@@ -160,6 +160,7 @@ pub fn tile(t: Tile) -> (char, &'static str) {
         Tile::Clipboard => (g::STASH, tr("Clipboard")),
         Tile::Sleep => (g::MOON, tr("Sleep")),
         Tile::TaskManager => (g::SPEED, tr("Task Manager")),
+        Tile::Record => (g::CAMERA, "Screen recording"),
         Tile::WindowsSettings => (g::SETTINGS, tr("Windows settings")),
     }
 }
@@ -178,6 +179,7 @@ fn page(t: Tile) -> Act {
         Tile::BatterySaver => "ms-settings:batterysaver",
         Tile::Accessibility => "ms-settings:easeofaccess",
         Tile::Sleep => "ms-settings:powersleep",
+        Tile::Record => "ms-settings:gaming-gamedvr",
         Tile::WindowsSettings => "ms-settings:",
         _ => return Act::Open(What::Settings(Page::Quick)),
     };
@@ -201,7 +203,7 @@ fn tiles_height(n: usize, (cols, h): (usize, f32)) -> f32 {
     }
 }
 fn small_height(st: &State) -> f32 {
-    let h = tiles_height(tiles(st, false).len(), SMALL);
+    let h = tiles_height(tiles(st, false).len(), (st.cfg.general.density as usize, SMALL.1));
     // The mixer takes their place, and has to fit into it.
     if st.mixer {
         h.max(tiles_height(8, SMALL))
@@ -298,6 +300,7 @@ fn wide(ui: &mut Ui, r: Rect, t: Tile, glyph: char, title: &str, sub: &str, on: 
     let role = if matches!(act, Act::Open(_) | Act::Url(_)) { Role::Button } else { Role::Toggle(on) };
     let s = ui.spot(r, &format!("{title}: {sub}"), 17.0, act);
     s.role = role;
+    s.tile = Some(t);
     s.alt = page(t);
     let mut a = r.inset(11.0, 0.0);
     let i = a.cut_left(36.0).center(36.0, 36.0);
@@ -329,6 +332,7 @@ fn small(ui: &mut Ui, r: Rect, t: Tile, glyph: char, label: &str, on: Option<boo
     let size = (10.8 * (name.w - 1.0) / ui.p.measure(short, 10.8, 400)).clamp(9.6, 10.8);
     ui.center(short, name, size, 400, if lit { c.on_accent } else { c.dim });
     let s = ui.spot(r, label, 15.0, act);
+    s.tile = Some(t);
     s.alt = page(t);
     if let Some(v) = on {
         s.role = Role::Toggle(v);
@@ -426,6 +430,7 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
         Tile::Clipboard => (None, Act::Open(What::Clips)),
         Tile::Sleep => (None, Act::Session(Session::Sleep)),
         Tile::TaskManager => (None, Act::Url(smooth_platform::util::system("taskmgr.exe"))),
+        Tile::Record => (None, Act::Record),
         Tile::WindowsSettings => (None, Act::Url("ms-settings:".into())),
         _ => return,
     };
@@ -433,8 +438,9 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
 }
 
 fn small_tiles(ui: &mut Ui, mut a: Rect) {
-    for row in tiles(ui.st, false).chunks(SMALL.0) {
-        for (t, r) in row.iter().zip(a.cut_top(SMALL.1).columns(SMALL.0, 8.0)) {
+    let columns = ui.st.cfg.general.density as usize;
+    for row in tiles(ui.st, false).chunks(columns) {
+        for (t, r) in row.iter().zip(a.cut_top(SMALL.1).columns(columns, 8.0)) {
             small_tile(ui, r, *t);
         }
         a.cut_top(8.0);
@@ -842,6 +848,7 @@ fn line(ui: &mut Ui, r: Rect, (t, glyph): (Tile, char), name: &str, (sub, col): 
     if let Some(act) = act {
         let s = ui.spot(r, name, 12.0, act);
         s.detail = sub.into();
+        s.tile = Some(t);
         s.alt = page(t);
     }
 }

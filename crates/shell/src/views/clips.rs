@@ -456,7 +456,7 @@ pub fn shot(ui: &mut Ui) {
         (g::DELETE, tr("Delete"), Act::StashDelete(i.id)),
         (keep.0, keep.1, Act::StashPin(i.id)),
         (g::FOLDER, tr("Show in folder"), Act::Reveal(p.into())),
-        (g::EDIT, tr("Draw on it"), Act::Edit(p.into())),
+        (g::EDIT, "Markup", Act::Markup(p.into())),
     ]
     .into_iter()
     .chain(read)

@@ -56,6 +56,10 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             let game = id.starts_with("steam:");
             let mut v = vec![];
             if open {
+                if let Some(w) = st.windows_on(id, ctx.monitor).first() {
+                    v.push(i(g::WINDOW, "Snap left", Act::Snap(w.hwnd, 0)));
+                    v.push(i(g::WINDOW, "Snap right", Act::Snap(w.hwnd, 1)));
+                }
                 v.push(i(g::SPEAKER, tr("Volume mixer"), Act::MixApp(id.clone())));
             }
             // Above the rest, as on the taskbar of Windows. The other lines need about 400 pixels.
@@ -108,7 +112,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
         }
         Menu::StartApp(id) => {
             let [run, pins, gone] = search::with_app(st, id);
-            let mut v = vec![i(g::WINDOW, tr("Open"), Act::Launch(id.clone()))];
+            let mut v = vec![i(g::WINDOW, tr("Open"), Act::Launch(id.clone())), i(g::EDIT, "Rename", Act::Alias(id.clone()))];
             v.extend(run.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
             v.push(None);
             let start = st.start_pins();
@@ -164,6 +168,16 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
+        Menu::Spaces => {
+            let mut v = vec![];
+            for (n, name) in ["Work", "Gaming", "Study", "Entertainment", "Recent"].iter().enumerate() {
+                if crate::desktop::space_file(n as u8).exists() {
+                    v.push(i(g::PLAY, &format!("Restore {name}"), Act::Space(n as u8, false)));
+                }
+                v.push(i(g::ADD, &format!("Save {name}"), Act::Space(n as u8, true)));
+            }
+            v
+        }
         Menu::Bar => {
             let mut v = vec![];
             if st.update.newer().is_some() {
@@ -174,6 +188,8 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             }
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
+                i(g::WINDOW, "Smooth Spaces", Act::Open(What::Menu(Menu::Spaces))),
+                i(g::APPS, "Smooth Canvas", Act::Canvas),
                 i(g::ISLANDS, tr("What is on the bar"), Act::Open(What::Settings(Page::Islands))),
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url(smooth_platform::util::system("taskmgr.exe"))),
@@ -334,11 +350,13 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                     if let Some(f) = f.first() {
                         v.push(i(g::WINDOW, tr("Open"), Act::Url(f.clone())));
                         v.push(i(g::FOLDER, tr("Show in folder"), Act::Reveal(f.clone())));
+                        v.push(i(g::WINDOW, "Share file", Act::ShareFile(f.clone())));
                     }
                 }
                 StashKind::Text(_) if x.color().is_some() => v.extend(x.color().into_iter().flat_map(|c| [c.css_rgb(), c.css_hsl()]).map(|t| i(g::COPY, &t, Act::Copy(t.clone())))),
                 StashKind::Text(_) if x.link().is_some() => v.extend(x.link().map(|l| i(g::GLOBE, tr("Open link"), Act::Url(l.into())))),
                 StashKind::Image(p) => {
+                    v.push(i(g::EDIT, "Markup", Act::Markup(p.clone())));
                     v.extend([i(g::WINDOW, tr("Open"), Act::Url(p.clone())), i(g::EDIT, tr("Draw on it"), Act::Edit(p.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()))]);
                     if st.reads == Some(true) {
                         v.push(i(g::TEXT, tr("Copy the text in it"), Act::Words(p.clone())));

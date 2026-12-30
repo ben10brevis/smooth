@@ -263,6 +263,11 @@ impl Ears {
 }
 
 /// The sound Windows plays for a new volume. Whoever has chosen none there hears none.
+pub fn alert(tone: u8) {
+    if tone != 0 {
+        let _ = unsafe { PlaySoundW(if tone == 1 { w!("SystemDefault") } else { w!("SystemExclamation") }, None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM) };
+    }
+}
 fn chime() {
     let _ = unsafe { PlaySoundW(w!("SystemDefault"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM) };
 }

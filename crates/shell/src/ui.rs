@@ -137,6 +137,7 @@ pub struct Spot {
     /// Can be dragged along the bar.
     pub drag: Option<String>,
     /// Something of the stash that can be dragged into other programs.
+    pub tile: Option<smooth_core::config::Tile>,
     pub take: Option<u64>,
     /// The sprite that gives way when this is pressed.
     pub pic: Option<String>,
@@ -338,6 +339,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             value: 0.0,
             tip: None,
             drag: None,
+            tile: None,
             take: None,
             pic: None,
         });

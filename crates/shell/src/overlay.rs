@@ -71,7 +71,7 @@ pub fn floats(st: &State, w: &What) -> bool {
 /// The island that normally expands, even when the panel is set to float.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Player | What::Start | What::Reply | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Home | What::Player | What::Start | What::Rename(_) | What::Reply | What::Markup | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
         What::Quick(_) => Some(Island::Status),
         _ => layout::widget_owner(w),
     }
@@ -238,6 +238,10 @@ pub struct Overlay {
     style: GlassStyle,
     liquid: Option<smooth_compose::liquid::LiquidEngine>,
     liquid_dark: bool,
+    reflect: bool,
+    materials: std::collections::HashMap<Island, u8>,
+    glass_interval: Duration,
+    last_glass: Instant,
     liquid_params: smooth_compose::liquid::GlassParams,
     wall: Option<Layer>,
     lens: Lens,
@@ -334,6 +338,10 @@ impl Overlay {
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st), edge.inward(-1.0))?,
             liquid: None,
             liquid_dark: st.pal.dark,
+            reflect: false,
+            materials: Default::default(),
+            glass_interval: Duration::from_millis(16),
+            last_glass: Instant::now(),
             liquid_params: smooth_compose::liquid::GlassParams::default(),
             wall: None,
             lens: Lens::new(gfx)?,
@@ -438,9 +446,13 @@ impl Overlay {
             None => Backdrop::Live,
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st), self.edge.inward(-1.0))?;
+        self.reflect = st.cfg.general.reflect;
+        self.materials = Island::ALL.iter().filter_map(|i| Some((*i, *st.cfg.general.materials.get(&format!("{i:?}"))?))).collect();
+        self.glass_interval = Duration::from_secs_f64(1.0 / f64::from(st.cfg.general.fps.max(30)));
         self.liquid_dark = st.pal.dark;
         let accent = st.live.tint.unwrap_or(st.accent);
         self.liquid_params = smooth_compose::liquid::GlassParams {
+            pointer: [0.; 4],
             accent: [accent.r, accent.g, accent.b, 1.0],
             refraction: st.cfg.look.refraction * self.scale,
             edge_rim: st.cfg.look.edge_rim,
@@ -448,7 +460,7 @@ impl Overlay {
             adaptive: if st.cfg.look.adaptive { 0.22 } else { 0.0 },
             chroma: st.cfg.look.chroma * self.scale,
             blur: st.cfg.look.blur * self.scale,
-            tint: ((st.cfg.look.tint - 0.20) * 0.80).clamp(0.05, 0.85),
+            tint: ((st.cfg.look.tint - 0.20) * 0.80 + if st.cfg.general.adaptive_light { (accent.r * 0.21 + accent.g * 0.72 + accent.b * 0.07 - 0.5) * 0.32 } else { 0.0 }).clamp(0.05, 0.85),
         };
         if matches!(self.style.backdrop, Backdrop::Live) && !st.saving() && st.contrast.is_none() {
             if self.liquid.is_none() {
@@ -870,7 +882,7 @@ impl Overlay {
                             smooth_core::config::MotionSpeed::Normal => 1.0,
                             smooth_core::config::MotionSpeed::Snappy => 1.32,
                         };
-                        let (off_y, sc, omega, zeta) = match st.cfg.alerts.anim {
+                        let (off_y, sc, omega, zeta) = match st.toast.as_ref().and_then(|t| st.cfg.general.entrances.get(&t.note.aumid)).copied().unwrap_or(st.cfg.alerts.anim) {
                             smooth_core::config::NoteAnim::Bloom => (90.0, (0.78, 0.78), 18.0, 0.72),
                             smooth_core::config::NoteAnim::Morph => (110.0, (0.42, 0.55), 21.0, 0.68),
                             smooth_core::config::NoteAnim::Elastic => (105.0, (0.84, 0.78), 23.0, 0.58),
@@ -1541,9 +1553,31 @@ impl Overlay {
         soon(self.band.as_ref().and_then(|b| b.tick(now).ok().flatten()));
         if self.side != Side::Gone && !self.kept_off {
             if let Some(eng) = &self.liquid {
-                if eng.capture() {
-                    let (dark, params) = (self.liquid_dark, self.liquid_params);
-                    for (_, s) in &self.bar {
+                if now.saturating_duration_since(self.last_glass) >= self.glass_interval && eng.capture() {
+                    self.last_glass = now;
+                    let (dark, mut params) = (self.liquid_dark, self.liquid_params);
+                    if self.reflect {
+                        let (x, y) = smooth_platform::util::cursor();
+                        params.pointer = [(x - self.m.x) as f32, (y - self.m.y) as f32, 1., 0.];
+                    }
+                    for (island, s) in &self.bar {
+                        let mut params = params;
+                        match self.materials.get(island) {
+                            Some(1) => {
+                                params.blur = 0.;
+                                params.tint = 0.05;
+                                params.chroma = 0.;
+                            }
+                            Some(2) => {
+                                params.blur = 16. * self.scale;
+                                params.tint = 0.4;
+                            }
+                            Some(3) => {
+                                params.chroma = 12. * self.scale;
+                                params.edge_rim = 1.45;
+                            }
+                            _ => {}
+                        }
                         let _ = s.glass.update_liquid(eng, dark, params);
                     }
                     for s in [&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.cargo].into_iter().flatten() {

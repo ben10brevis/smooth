@@ -73,7 +73,7 @@ fn hit(title: &str, sub: &str, icon: IconRef, kind: &'static str, act: Act, scor
 fn app_hit(st: &State, app: &App, score: i32) -> Hit {
     let id = app.id.as_str();
     let game = id.starts_with("steam:");
-    let mut h = hit(&app.name, "", IconRef::App(id.into()), if game { tr("Game") } else { tr("App") }, Act::Launch(id.into()), score);
+    let mut h = hit(st.cfg.general.aliases.get(id).unwrap_or(&app.name), "", IconRef::App(id.into()), if game { tr("Game") } else { tr("App") }, Act::Launch(id.into()), score);
     h.more = app_actions(st, id, Some(app)).concat();
     h
 }
@@ -141,6 +141,28 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         return vec![];
     }
     let mut v = vec![];
+    let lower = q.to_lowercase();
+    if let Some(term) = lower.strip_prefix("notes ") {
+        if st.cfg.general.history && !st.private() {
+            for n in st.notes.iter().filter(|n| format!("{} {} {}", n.app, n.title, n.body).to_lowercase().contains(term)).take(30) {
+                v.push(hit(&n.title, &n.body, IconRef::Glyph(g::BELL), "Notification", Act::NoteOpen(n.id), 1100));
+            }
+        }
+        return v;
+    }
+    for (label, act) in [
+        ("Smooth Canvas", Act::Canvas),
+        ("Smooth Spaces", Act::Open(What::Menu(Menu::Spaces))),
+        ("Smooth Shelf", Act::Open(What::Clips)),
+        ("Notification diagnostics", Act::Diagnostics),
+        ("Quick settings", Act::Open(What::Quick(Quick::Main))),
+        ("Volume mixer", Act::MixApp(String::new())),
+        ("Screen recording", Act::Record),
+    ] {
+        if q.len() >= 5 && label.to_lowercase().contains(&lower) {
+            v.push(hit(label, "Smooth", IconRef::Glyph(g::SETTINGS), "Command", act, 1050));
+        }
+    }
     let comma = smooth_platform::util::decimal_comma();
     // `2027-02-01 - 2026-12-24` would also be a calculation.
     let days = quickadd::sum(q, smooth_core::date::Date::of(st.now));
@@ -168,7 +190,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let habits = st.habits.lifts(q);
     let habit = |what: &str| habits.get(what).copied().unwrap_or(0);
     for a in &st.apps {
-        if let Some(s) = score(&a.name).max(search::program_score(q, &a.target)) {
+        if let Some(s) = score(&a.name).max(st.cfg.general.aliases.get(&a.id).and_then(|alias| score(alias))).max(search::program_score(q, &a.target)) {
             // Something already open or pinned is more likely to be meant.
             let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
             v.push(app_hit(st, a, s + known + habit(&a.id)));
