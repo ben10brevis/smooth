@@ -3,6 +3,25 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.3
+
+### Control Center
+- Quick Settings now puts media, connectivity, brightness and volume together above a responsive grid of Windows controls.
+- See artwork and playback progress, change tracks, play or pause, and seek when the active Windows media session supports it. Choose a sound output from the player or open the volume mixer beside the volume slider.
+- On smaller displays, scroll through the controls while battery status and the footer shortcuts stay in reach.
+
+### Button Size
+- Select the four-square icon in Quick Settings or open **Settings → Button Size**. Choose Small, Medium, Large or Extra Large and preview the layout as you adjust it.
+- Customize width, height, icon size, label size, spacing and corner radius. Hide labels for a simpler grid. Smooth remembers your settings and keeps your tile order.
+
+### Liquid Glass
+- A blurred, tinted background adapts to the brightness behind the panel. Text and icons stay sharp across Default, Clear, Frosted and Prism.
+- Adjust blur, underlay opacity, transparency, highlights and shadows in **Settings → Appearance**. The Control Center also has its own background layer switch.
+
+### Notifications
+- Swiping a notification away or clicking Close now dismisses it immediately. The extra “Notification dismissed” popup and Undo prompt are gone.
+- Undo remains available for supported clipboard history deletions.
+
 ## 0.7.2
 
 ### Start

@@ -465,10 +465,6 @@ impl App {
                 }
             }
             Act::Undo => {
-                if let Some(n) = self.st.live.dismissed.take() {
-                    self.cancel(Tick::Dismiss);
-                    self.st.notes.insert(0, n);
-                }
                 if let Some(item) = self.st.live.undo.take() {
                     self.keep(item);
                 }
@@ -530,7 +526,6 @@ impl App {
                 self.forget_pictures(vec![]);
             }
             Act::StashDelete(id) => {
-                self.finish_dismiss();
                 self.st.live.undo = self.st.stash.get(id).map(|i| i.kind.clone()).filter(|k| matches!(k, StashKind::Text(_) | StashKind::Files(_)) && !self.st.private());
                 if self.st.live.undo.is_some() {
                     self.say(tr("Removed from clipboard history"), "");
@@ -599,17 +594,6 @@ impl App {
                     Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
                     _ => {}
                 }
-            }
-            Act::NoteDismiss(id) if id != 0 && !self.st.private() && self.st.note(id).is_some() => {
-                self.finish_dismiss();
-                self.st.live.dismissed = self.st.note(id).cloned();
-                self.st.notes.retain(|n| n.id != id);
-                self.st.live.undo = None;
-                self.say("Notification dismissed", "");
-                if let Some(t) = &mut self.st.toast {
-                    t.to = To::Undo;
-                }
-                self.later(Tick::Dismiss, self.st.cfg.alerts.seconds as u64 * 1000);
             }
             Act::NoteDismiss(id) => self.dismiss(id),
             Act::NotesDismiss(ids) => ids.into_iter().for_each(|id| self.dismiss(id)),
@@ -1065,12 +1049,6 @@ impl App {
         if self.panel() == Some(&What::Start) {
             self.close(true);
         }
-    }
-    pub fn finish_dismiss(&mut self) {
-        if let Some(n) = self.st.live.dismissed.take() {
-            self.to.notes(notify::Cmd::Remove(n.id));
-        }
-        self.cancel(Tick::Dismiss);
     }
     pub fn dismiss(&mut self, id: u32) {
         // Windows may have filed the message of a tray icon under a number of its own.

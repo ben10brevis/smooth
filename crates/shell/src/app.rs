@@ -56,7 +56,6 @@ fn measure_every(on_bar: bool, opened: bool, game: bool, looks: u32) -> Option<u
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
     Workspace,
-    Dismiss,
     Minute,
     Second,
     /// The next second on the clock of the bar.
@@ -1191,7 +1190,6 @@ impl App {
             }
             Tick::TrayMenu => self.tray_foreground(true),
             Tick::Start => self.replace_start(),
-            Tick::Dismiss => self.finish_dismiss(),
             Tick::Workspace => self.place_workspace(),
             Tick::Charge => {
                 if self.st.live.charging.is_some_and(|(t, _)| t.elapsed() < Duration::from_millis(1250)) && self.st.moves() && !self.st.saving() {
@@ -3089,13 +3087,6 @@ impl App {
             notify::Event::All(v, new) => {
                 self.st.notes_denied = false;
                 self.st.notes = v;
-                if let Some(n) = &self.st.live.dismissed {
-                    if self.st.notes.iter().any(|p| p.id == n.id && p.title == n.title && p.body == n.body && p.at == n.at) {
-                        self.st.notes.retain(|p| p.id != n.id);
-                    } else {
-                        self.st.live.dismissed = None;
-                    }
-                }
                 // Redact login codes in notification history after offering the original once.
                 if !new.is_empty() {
                     self.banner.told(Instant::now());

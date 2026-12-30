@@ -36,7 +36,6 @@ pub struct Live {
     pub transfers: HashMap<isize, (Instant, u8)>,
     pub download: Option<(Instant, String, u64, u64)>,
     pub shake: Option<(Instant, f32, i8, u8)>,
-    pub dismissed: Option<os::notify::Note>,
     pub undo: Option<smooth_core::stash::StashKind>,
     pub reminders: Vec<(Instant, Toast)>,
     pub reply: Option<os::notify::Note>,
