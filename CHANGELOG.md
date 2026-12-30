@@ -5,6 +5,11 @@ those who use Smooth: what they will notice, in plain words.
 
 ## 0.7.0
 
+### Smooth glass transitions
+
+- Floating panels now grow from their own taskbar islands and shrink back into them when closed.
+- Glass movement settles more gently as panels open.
+
 Not released yet. This is what is in so far; more is on its way.
 
 ### New

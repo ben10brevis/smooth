@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Smooth · Liquid Glass preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10151f;color:#f7f9ff;font:14px "Segoe UI",system-ui,sans-serif}button{font:inherit;color:inherit;cursor:pointer}button:focus-visible{outline:2px solid #a6eaff;outline-offset:3px}
+header{height:64px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;background:#111722;border-bottom:1px solid #ffffff17}h1{font-size:19px;margin:0;font-weight:650;letter-spacing:-.5px}small{color:#a6b8cf} .badge{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#9ad8f3}
+.desktop{position:relative;overflow:hidden;height:calc(100vh - 130px);min-height:510px;isolation:isolate;background:#152b53}
+.wall{position:absolute;inset:0;width:100%;height:100%;z-index:-2}.desktop:after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,#10204418,transparent 60%,#0d183645)}
+.desktop-label{position:absolute;top:26px;left:30px;color:#ffffffc9;letter-spacing:1.5px;font-size:11px;text-transform:uppercase;text-shadow:0 1px 8px #142444}
+.glass{background:linear-gradient(145deg,rgba(233,249,255,.27),rgba(116,174,215,.13) 36%,rgba(35,62,113,.35) 72%,rgba(206,230,255,.2));backdrop-filter:blur(24px) saturate(1.65);-webkit-backdrop-filter:blur(24px) saturate(1.65);border:1px solid #e4f4ff83;box-shadow:inset 0 1px 2px #fff9,inset 0 -2px 3px #97d6ff64,0 12px 32px #07132d57,0 2px 6px #07132d32}
+.bar{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:9px;white-space:nowrap;max-width:96%;padding:8px;border-radius:30px}
+.island{display:flex;align-items:center;gap:5px;border-radius:24px;padding:4px;background:#e4f5ff16;border:1px solid #e9f8ff45;box-shadow:inset 0 1px 2px #ffffff45}
+.icon{display:grid;place-items:center;width:39px;height:39px;border:0;border-radius:13px;background:linear-gradient(145deg,#ffffff36,#ffffff0b);box-shadow:inset 0 1px 1px #ffffff59,0 2px 4px #07182e2b;transition:transform .18s,background .18s}
+.icon:hover,.tile:hover{transform:translateY(-3px);background-color:#ffffff25}.icon svg,.symbol{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.app{font-size:23px;font-weight:700;text-shadow:0 1px 4px #0003}.blue{color:#b7e8ff}.green{color:#a4ffd9}.pink{color:#ffb9d6}.gold{color:#ffe29c}
+.pill{display:flex;align-items:center;gap:9px;border-radius:24px;background:linear-gradient(135deg,#223b66ac,#172b4eaa);border:1px solid #e5f5ff75;padding:7px 14px;color:white;min-height:49px;box-shadow:inset 0 1px 2px #ffffff6b}
+.cover{width:32px;height:32px;border-radius:10px;background:linear-gradient(140deg,#f5adbb,#b56be3 45%,#538de9);box-shadow:inset 0 1px 2px #fff8;display:grid;place-items:center;font-size:19px}
+.wave{display:flex;align-items:center;gap:2px;height:24px}.wave i{width:3px;border-radius:4px;background:#d5f5ff;box-shadow:0 0 7px #9de4ff70}
+.status{font-size:12px;padding:0 9px;line-height:1.35;text-align:right;color:#fff}.status b{font-size:14px;font-weight:600}
+.panel{position:absolute;bottom:94px;left:50%;transform:translateX(-50%);width:min(390px,92%);padding:21px;border-radius:35px;display:none}.panel.open{display:block;animation:appear .22s ease-out}@keyframes appear{from{opacity:0;transform:translate(-50%,12px) scale(.97)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+.panel h2{font-size:22px;letter-spacing:-.7px;margin:0 0 4px}.sub{color:#e2edffb8;font-size:12px}.row{display:flex;align-items:center;justify-content:space-between;gap:12px}.album{width:62px;height:62px;border-radius:17px;background:linear-gradient(135deg,#ffb6a2,#9e70dc 45%,#54b8f7);box-shadow:inset 0 1px 2px #fff9;display:grid;place-items:center;font-size:29px;flex:none}.music{padding:13px;border-radius:23px;background:#ffffff19;border:1px solid #ffffff38;margin:15px 0}.music strong{font-size:15px}.controls{display:flex;align-items:center;gap:9px}.round{width:34px;height:34px;border-radius:50%;border:1px solid #ffffff51;background:#ffffff24}.progress{height:4px;background:#ffffff38;border-radius:5px;margin-top:12px;overflow:hidden}.progress span{display:block;width:42%;height:100%;background:#d9f5ff;border-radius:5px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:13px}.tile{border:1px solid #ffffff48;background:#ffffff17;border-radius:20px;padding:12px;text-align:left;min-height:64px;display:flex;align-items:center;gap:9px;transition:.18s}.tile.active{background:linear-gradient(135deg,#a6e8ff66,#5899ee54);border-color:#c6efff9e}.tile span{font-size:12px}.tile b{display:block;font-size:13px}.tile em{font-style:normal;font-size:20px}.slider{margin-top:14px;border:1px solid #ffffff40;border-radius:18px;padding:10px 13px;background:#ffffff17}.slider input{width:100%;accent-color:#b1e9ff}
+footer{height:66px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 24px;background:#111722;color:#aebed2;font-size:12px}.switches{display:flex;gap:6px}.switches button{border:1px solid #ffffff26;border-radius:18px;background:#ffffff0c;padding:7px 12px}.switches button.selected{background:#addfff25;border-color:#a8dcff78;color:#d9f3ff}
+.start-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:16px}.start-grid div{display:grid;justify-items:center;gap:5px;font-size:11px}.start-grid .icon{width:46px;height:46px}
+@media(max-width:700px){.bar{gap:4px;padding:5px}.icon{width:32px;height:34px}.island{gap:2px;padding:3px}.optional{display:none}.pill{padding:5px 8px}.status{padding:0 4px}.wave{display:none}footer{padding:0 10px}.desktop{min-height:490px}.panel{bottom:80px}}
+
+/* Live material controls */
+body{min-height:100vh}
+.stage{display:flex;align-items:stretch;min-height:560px;height:calc(100vh - 130px)}
+.stage .desktop{flex:1;min-width:0;height:100%;min-height:0}
+.customizer{width:320px;flex:none;background:linear-gradient(160deg,#202b3d,#151d2b 55%);border-left:1px solid #ffffff20;overflow:auto;padding:22px 19px;color:#eef5ff}
+.customizer h2{font-size:21px;letter-spacing:-.7px;margin:0 0 4px}
+.customizer .hint{font-size:12px;color:#aabbd1;line-height:1.5;margin:0 0 18px}
+.section-title{font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#a9bfd7;margin:20px 0 10px;font-weight:650}
+.presets{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.preset{border:1px solid #ffffff26;border-radius:14px;background:#ffffff0a;padding:9px;text-align:left;display:flex;align-items:center;gap:8px;font-size:12px}
+.preset.selected{border-color:#a6e3ff;background:#89cfff24;box-shadow:inset 0 1px #c9efff44}
+.swatch{width:27px;height:27px;flex:none;border-radius:9px;border:1px solid #e4f6ff88;background:linear-gradient(145deg,#d8f7ff99,#4e93c644 48%,#d6eaff88);box-shadow:inset 0 1px #ffffff77}
+.swatch.frosted{background:linear-gradient(135deg,#cfdae6,#8296af)}.swatch.tinted{background:linear-gradient(135deg,#a6c4ff,#574baf)}.swatch.prism{background:linear-gradient(135deg,#b5f5f0,#829bf6,#eea4e5)}.swatch.slab{background:linear-gradient(145deg,#c0d9ed99,#6685aacc)}
+.setting{margin:0 0 13px}.setting label{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:550}.setting output{font-size:12px;color:#b9ddf4;font-variant-numeric:tabular-nums}
+.setting input[type=range]{appearance:none;width:100%;height:5px;border-radius:9px;margin:10px 0 2px;background:linear-gradient(to right,#a6e3ff var(--pct,50%),#ffffff26 var(--pct,50%));cursor:pointer}
+.setting input[type=range]::-webkit-slider-thumb{appearance:none;width:15px;height:15px;border-radius:50%;background:#e5f7ff;border:1px solid #fff;box-shadow:0 2px 7px #0005}
+.setting input[type=range]::-moz-range-thumb{width:15px;height:15px;border-radius:50%;background:#e5f7ff;border:1px solid #fff}
+.tint-row{display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-top:1px solid #ffffff18;font-size:13px}
+.tint-row input{width:40px;height:28px;border:1px solid #ffffff55;border-radius:7px;background:transparent;cursor:pointer}
+.reset{width:100%;padding:10px;background:#ffffff10;border:1px solid #ffffff33;border-radius:13px;margin-top:12px}
+.glass{position:relative;background:linear-gradient(145deg,rgba(var(--tint-rgb,144,194,232),var(--tint-alpha,.18)),rgba(38,65,108,var(--body-alpha,.22)) 55%,rgba(var(--tint-rgb,144,194,232),var(--tint-alpha,.18)));backdrop-filter:blur(var(--glass-blur,24px)) saturate(var(--saturation,1.5));-webkit-backdrop-filter:blur(var(--glass-blur,24px)) saturate(var(--saturation,1.5));border-color:rgba(224,245,255,var(--rim-alpha,.55));box-shadow:inset 0 1px 2px rgba(255,255,255,var(--rim-alpha,.55)),inset 0 -2px var(--edge-width,4px) rgba(156,216,255,var(--rim-alpha,.55)),inset 2px 0 var(--edge-width,4px) rgba(198,235,255,var(--edge-alpha,.2)),inset -2px 0 var(--edge-width,4px) rgba(177,185,255,var(--split-alpha,.15)),0 var(--shadow-y,12px) var(--shadow-blur,32px) rgba(5,15,39,var(--shadow-alpha,.34))}
+.bar,.panel{position:absolute}
+.glass:before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(115deg,rgba(255,255,255,var(--shine,.13)),transparent 26%,transparent 73%,rgba(148,210,255,var(--shine,.13)));box-shadow:inset 0 0 var(--edge-width,4px) rgba(208,239,255,var(--edge-alpha,.2))}
+.customizer .note{font-size:11px;color:#9cafc7;line-height:1.45;margin-top:12px}
+@media(max-width:850px){.stage{height:auto;display:block}.stage .desktop{height:560px}.customizer{width:100%;border-left:0;border-top:1px solid #ffffff20}.presets{grid-template-columns:repeat(3,1fr)}.settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+
+/* Pill transitions */
+.panel.open{animation:none}
+.panel{z-index:9}
+.bar{z-index:10}
+.morph-surface{position:absolute!important;z-index:8;pointer-events:none;margin:0;transform:none!important;box-shadow:inset 0 1px 2px #ffffff88,0 12px 32px #07132d44;will-change:left,top,width,height,border-radius}
+.pill{transition:background .2s,box-shadow .2s;justify-content:center}
+.pill .pill-label{font-size:12px;font-weight:600;white-space:nowrap}
+.pill .pill-glyph{font-size:20px;line-height:1}
+.demo-buttons{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.demo-buttons button,.demo-actions button,.motion-select{border:1px solid #ffffff30;background:#ffffff0d;border-radius:12px;padding:8px 9px;font-size:12px;text-align:left}
+.demo-buttons button.selected{background:#a3deff25;border-color:#a6e3ff;color:#e0f5ff}
+.demo-actions{display:flex;gap:6px;margin-top:9px}.demo-actions button{flex:1;text-align:center}
+.motion-options{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;font-size:12px;color:#c5d4e8}
+.motion-select{color:#e6f4ff;background:#26354b}
+.notice{display:flex;align-items:center;gap:11px;padding:12px;border:1px solid #ffffff38;background:#ffffff18;border-radius:19px;margin-top:12px}
+.notice .notice-icon{width:39px;height:39px;display:grid;place-items:center;border-radius:13px;background:linear-gradient(140deg,#a7dfff88,#827ee755);border:1px solid #ffffff55;font-size:21px;flex:none}
+.notice .notice-text{flex:1;min-width:0}.notice b{font-size:14px}.notice p{font-size:12px;color:#d7e7f9;margin:3px 0 0}
+.notice button{border:0;background:transparent;color:#e3f3ff;font-size:18px}
+#notifications .notice:last-child{margin-bottom:2px}
+@media(max-width:850px){.demo-buttons{grid-template-columns:repeat(4,1fr)}}
+.stage .desktop{container-type:inline-size}
+@container(max-width:740px){.bar{gap:5px;padding:5px}.bar .icon{width:32px;height:34px}.bar .island{gap:3px;padding:3px}.bar .optional{display:none}.bar .pill{padding:5px 9px}.bar .status{padding:0 5px}}
+@container(max-width:460px){.bar .wave{display:none}.bar .pill-label{max-width:70px;overflow:hidden;text-overflow:ellipsis}.bar .status small{display:none}.bar .status b{font-size:12px}}
+
+/* Each panel grows from its own taskbar control. */
+.panel{transform:none!important;max-height:calc(100% - 105px);overflow:auto;overscroll-behavior:contain}
+.panel.open{animation:none}
+.morph-surface{overflow:hidden;max-width:none;max-height:none}
+#quick .tiles{gap:8px}
+#quick .tile{min-height:58px}
+#notifications{min-height:175px}
+.bar button[aria-expanded="true"],.pill[aria-expanded="true"]{background-color:#d5efff28;box-shadow:inset 0 1px 2px #ffffff99,0 0 12px #b9e6ff44}
+@media(max-width:850px){.stage .desktop{height:560px}}
+.exit-panel{position:absolute!important;pointer-events:none;z-index:9;overflow:hidden}
+</style></head><body>
+<header><div><h1>Smooth <span style="font-weight:400;color:#aec4dd">/ Liquid Glass</span></h1><small>Windows shell design study</small></div><div class="badge">Interactive preview</div></header>
+<div class="stage"><main class="desktop"><svg class="wall" viewBox="0 0 1440 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+<defs>
+<linearGradient id="bg" x2="1" y2="1"><stop stop-color="#111a48"/><stop offset=".48" stop-color="#235c91"/><stop offset="1" stop-color="#141c52"/></linearGradient>
+<linearGradient id="r1" x1=".12" y1=".05" x2=".83" y2=".95"><stop stop-color="#b4efff"/><stop offset=".17" stop-color="#62d0ef"/><stop offset=".38" stop-color="#318ec7"/><stop offset=".61" stop-color="#365cab"/><stop offset=".83" stop-color="#7778db"/><stop offset="1" stop-color="#d2a4fa"/></linearGradient>
+<linearGradient id="r2" x1=".08" y1=".1" x2=".95" y2=".85"><stop stop-color="#78ebf4"/><stop offset=".26" stop-color="#37a8d8"/><stop offset=".5" stop-color="#3f5aaf"/><stop offset=".74" stop-color="#875fca"/><stop offset="1" stop-color="#f0b5e5"/></linearGradient>
+<linearGradient id="rim"><stop stop-color="#d9ffff" stop-opacity=".9"/><stop offset=".5" stop-color="#89dbff" stop-opacity=".2"/><stop offset="1" stop-color="#ffc9ff" stop-opacity=".85"/></linearGradient>
+<radialGradient id="glow"><stop stop-color="#79dfff" stop-opacity=".55"/><stop offset="1" stop-color="#5289ff" stop-opacity="0"/></radialGradient>
+<filter id="blur"><feGaussianBlur stdDeviation="16"/></filter>
+</defs><rect width="1440" height="800" fill="url(#bg)"/><ellipse cx="680" cy="260" rx="680" ry="420" fill="url(#glow)"/>
+<path d="M-150 420 C120 240 258 -48 522 14 C736 65 776 254 1009 188 C1225 129 1264 -20 1530 -38 L1550 370 C1316 419 1241 607 1000 565 C774 525 705 327 499 328 C272 329 121 569 -150 641Z" fill="#091a45" opacity=".55" filter="url(#blur)"/>
+<path d="M-150 396 C120 216 258 -72 522 -10 C736 41 776 230 1009 164 C1225 105 1264 -44 1530 -62 L1550 346 C1316 395 1241 583 1000 541 C774 501 705 303 499 304 C272 305 121 545 -150 617Z" fill="url(#r1)"/>
+<path d="M-150 396 C120 216 258 -72 522 -10 C736 41 776 230 1009 164 C1225 105 1264 -44 1530 -62" fill="none" stroke="url(#rim)" stroke-width="3"/>
+<path d="M-150 641 C98 575 268 316 496 323 C741 331 760 559 1004 570 C1244 582 1308 417 1550 368 L1550 650 C1306 717 1213 850 966 807 C711 762 650 548 430 560 C219 572 82 771 -150 809Z" fill="#0b204d" opacity=".65" filter="url(#blur)"/>
+<path d="M-150 622 C98 556 268 297 496 304 C741 312 760 540 1004 551 C1244 563 1308 398 1550 349 L1550 631 C1306 698 1213 831 966 788 C711 743 650 529 430 541 C219 553 82 752 -150 790Z" fill="url(#r2)"/>
+<path d="M-150 622 C98 556 268 297 496 304 C741 312 760 540 1004 551 C1244 563 1308 398 1550 349" fill="none" stroke="url(#rim)" stroke-width="4"/>
+<path d="M-80 758 C172 729 259 567 457 553 C667 537 754 767 977 792 C1204 818 1334 677 1510 641" fill="none" stroke="#c6acff" opacity=".24" stroke-width="5"/>
+</svg>
+<div class="desktop-label">Smooth desktop · 01</div>
+<section class="panel glass open" id="home"><div class="row"><div><h2>Home</h2><div class="sub">Your activity at a glance</div></div><button class="round" data-close aria-label="Close panel">×</button></div>
+<div class="music"><div class="row"><div class="album">♫</div><div style="flex:1"><strong>Ocean Drive</strong><div class="sub">Night Sessions</div></div></div><div class="progress"><span></span></div><div class="row" style="margin-top:9px"><small>1:24 / 3:18</small><div class="controls"><button class="round" aria-label="Previous track" id="prev">‹</button><button class="round" id="play" aria-label="Pause music">Ⅱ</button><button class="round" aria-label="Next track" id="next">›</button></div></div></div>
+<div class="row"><strong>Today</strong><span class="sub">2 updates</span></div><div style="margin-top:9px;padding:11px 13px;border-radius:17px;background:#ffffff19;border:1px solid #ffffff35"><b>Focus session</b><div class="sub">Ready when you are</div></div></section>
+<section class="panel glass" id="quick"><div class="row"><h2>Quick settings</h2><button class="round" data-close aria-label="Close panel">×</button></div><div class="tiles">
+<button class="tile active"><em>◉</em><span><b>Wi-Fi</b>Connected</span></button><button class="tile active"><em>ᛒ</em><span><b>Bluetooth</b>On</span></button><button class="tile"><em>☾</em><span><b>Night light</b>Off</span></button><button class="tile"><em>◈</em><span><b>Power saver</b>Off</span></button></div>
+<div class="slider"><div class="row"><b>☼ Brightness</b><small id="brightval">70%</small></div><input aria-label="Brightness" type="range" value="70" id="bright"></div><div class="slider"><div class="row"><b>♫ Volume</b><small id="volval">45%</small></div><input aria-label="Volume" type="range" value="45" id="vol"></div></section>
+<section class="panel glass" id="start"><div class="row"><div><h2>Start</h2><div class="sub">Pinned apps</div></div><button class="round" data-close aria-label="Close panel">×</button></div><div class="start-grid"><div><button class="icon blue app">◈</button>Browser</div><div><button class="icon gold app">▰</button>Files</div><div><button class="icon green app">▣</button>Terminal</div><div><button class="icon pink app">♫</button>Music</div></div></section>
+<section class="panel glass" id="notifications" aria-label="Notifications">
+<div class="row"><div><h2>Notifications</h2><div class="sub" id="notice-count">2 new updates</div></div><button class="round" data-close aria-label="Close panel">×</button></div>
+<div class="notice"><span class="notice-icon">✉</span><div class="notice-text"><b>Messages</b><p>New message from Alex · now</p></div><button class="dismiss" aria-label="Dismiss message">×</button></div>
+<div class="notice"><span class="notice-icon">↓</span><div class="notice-text"><b>Download complete</b><p>Design notes · 2 min ago</p></div><button class="dismiss" aria-label="Dismiss download">×</button></div>
+</section><nav class="bar glass" aria-label="Smooth floating bar"><div class="island"><button class="icon blue" data-panel="start" aria-label="Start menu"><svg viewBox="0 0 24 24" class="symbol"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></button><button class="icon gold app" data-panel="start" aria-label="Files">▰</button><button class="icon blue app" data-panel="start" aria-label="Browser">◈</button><button class="icon green app optional" data-panel="start" aria-label="Terminal">▣</button></div>
+<button class="pill" data-central aria-label="Toggle home panel"><span class="cover">♫</span><span class="wave" aria-hidden="true"><i style="height:8px"></i><i style="height:15px"></i><i style="height:22px"></i><i style="height:12px"></i><i style="height:18px"></i><i style="height:7px"></i></span></button>
+<div class="island"><button class="icon pink optional" data-panel="notifications" aria-label="Notifications">♧</button><button class="icon blue" data-panel="quick" aria-label="Quick settings"><svg class="symbol" viewBox="0 0 24 24"><path d="M3 8a14 14 0 0 1 18 0M6 12a9 9 0 0 1 12 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r="1"/></svg></button><div class="status"><b id="clock">10:42</b><br><small id="date">Wed, Dec 30</small></div></div></nav>
+</main><aside class="customizer" aria-label="Liquid Glass customization">
+<h2>Liquid Glass</h2><p class="hint">Adjust the glass live. Each panel expands from its own taskbar button.</p>
+<div class="section-title">Pill transitions</div>
+<div class="demo-buttons" aria-label="Preview pill transitions">
+<button data-demo="home">♫ Home</button><button data-demo="notifications">♧ Notifications</button>
+<button data-demo="quick">◉ Quick settings</button><button data-demo="start">⊞ Start</button></div>
+<div class="demo-actions"><button id="play-demo">▶ Play sequence</button></div>
+<div class="motion-options"><label for="motion-speed">Motion speed</label><select class="motion-select" id="motion-speed"><option value="calm">Calm</option><option value="smooth" selected>Smooth</option><option value="snappy">Snappy</option></select></div>
+<div class="motion-options"><label><input type="checkbox" id="reduce-motion"> Reduce motion</label></div><div class="section-title">Material presets</div>
+<div class="presets"><button class="preset" data-preset="clear" aria-pressed="false"><span class="swatch clear"></span>Clear</button><button class="preset" data-preset="regular" aria-pressed="false"><span class="swatch regular"></span>Regular</button><button class="preset" data-preset="frosted" aria-pressed="false"><span class="swatch frosted"></span>Frosted</button><button class="preset" data-preset="tinted" aria-pressed="false"><span class="swatch tinted"></span>Tinted</button><button class="preset" data-preset="slab" aria-pressed="false"><span class="swatch slab"></span>Slab</button><button class="preset" data-preset="prism" aria-pressed="false"><span class="swatch prism"></span>Prism</button></div>
+<div class="section-title">Material settings</div><div class="settings-grid">
+<div class="setting"><label for="glass-blur">Blur<output id="out-blur">0%</output></label><input type="range" id="glass-blur" min="0" max="100" step="1" aria-label="Blur"></div><div class="setting"><label for="glass-tint">Tint strength<output id="out-tint">0%</output></label><input type="range" id="glass-tint" min="0" max="100" step="1" aria-label="Tint strength"></div><div class="setting"><label for="glass-refract">Refraction<output id="out-refract">0%</output></label><input type="range" id="glass-refract" min="0" max="100" step="1" aria-label="Refraction"></div><div class="setting"><label for="glass-rim">Edge highlight<output id="out-rim">0%</output></label><input type="range" id="glass-rim" min="0" max="100" step="1" aria-label="Edge highlight"></div><div class="setting"><label for="glass-split">Color split<output id="out-split">0%</output></label><input type="range" id="glass-split" min="0" max="100" step="1" aria-label="Color split"></div><div class="setting"><label for="glass-shadow">Shadow<output id="out-shadow">0%</output></label><input type="range" id="glass-shadow" min="0" max="100" step="1" aria-label="Shadow"></div></div>
+<div class="tint-row"><label for="glass-color">Tint color</label><input type="color" id="glass-color" value="#91c5ee"></div>
+<button class="reset" id="reset-glass">Reset to default</button>
+<p class="note">Refraction and color split are visual approximations in this browser preview. Select a preset or drag any slider to customize it.</p></aside></div><footer><span>Explore the bar and panels · Concept only</span><div class="switches"><button data-theme="cool" class="selected">Ocean</button><button data-theme="warm">Sunset</button><button data-theme="dark">Night</button><button data-theme="red">Red</button></div></footer>
+<script>
+
+
+let active='home', demoRun=0;
+const desktop=document.querySelector('.desktop'),central=document.querySelector('[data-central]');
+const names={home:'Home',notifications:'Notifications',quick:'Quick settings',start:'Start'};
+const anchors={home:central};
+document.querySelectorAll('[data-panel]').forEach(el=>anchors[el.dataset.panel]=el);
+const running=new Set();
+const speed=()=>({calm:650,smooth:420,snappy:240})[document.getElementById('motion-speed').value];
+function reduced(){return document.getElementById('reduce-motion').checked||matchMedia('(prefers-reduced-motion: reduce)').matches}
+function localBox(el){
+ let r=el.getBoundingClientRect(),d=desktop.getBoundingClientRect();
+ return {x:r.left-d.left,y:r.top-d.top,w:r.width,h:r.height};
+}
+function anchor(id){
+ let el=anchors[id]||central;
+ return el.getClientRects().length?el:central;
+}
+function place(id){
+ let p=document.getElementById(id),d=desktop.getBoundingClientRect(),bar=localBox(document.querySelector('.bar')), ar=localBox(anchor(id));
+ let w=Math.min(({home:390,notifications:370,quick:350,start:370})[id],d.width-24);
+ let left=Math.max(12,Math.min(d.width-w-12,ar.x+ar.w/2-w/2));
+ p.style.width=w+'px';p.style.left=left+'px';p.style.bottom=(d.height-bar.y+10)+'px';
+}
+function frames(from,to){
+ let at=(t)=>({left:(from.x+(to.x-from.x)*t)+'px',top:(from.y+(to.y-from.y)*t)+'px',width:Math.max(1,from.w+(to.w-from.w)*t)+'px',height:Math.max(1,from.h+(to.h-from.h)*t)+'px',borderRadius:(Math.min(36,(from.h+(to.h-from.h)*t)/2))+'px'});
+ return [at(0),{...at(.65),offset:.55},{...at(.94),offset:.82},{...at(1),offset:1}];
+}
+function morph(from,to,opening){
+ if(reduced())return;
+ let el=document.createElement('div');el.className='glass morph-surface';desktop.appendChild(el);
+ let k=frames(from,to);k.forEach((v,i)=>v.opacity=opening?(i===0?.75:i===3?.12:.92):(i===3?0:.88));
+ let anim=el.animate(k,{duration:speed(),easing:'cubic-bezier(.22,.75,.18,1)',fill:'both'});
+ running.add(anim);anim.finished.then(()=>{el.remove();running.delete(anim)}).catch(()=>{el.remove();running.delete(anim)});
+}
+let reveals=new Map();
+function setSelected(){
+ document.querySelectorAll('[data-demo]').forEach(el=>{let on=el.dataset.demo===active;el.classList.toggle('selected',on);el.setAttribute('aria-pressed',String(on))});
+ Object.entries(anchors).forEach(([id,el])=>el.setAttribute('aria-expanded',String(id===active)));
+}
+function fadeOut(panel,rect){
+ if(reduced())return;
+ let copy=panel.cloneNode(true);copy.removeAttribute('id');copy.querySelectorAll('[id]').forEach(e=>e.removeAttribute('id'));
+ copy.setAttribute('aria-hidden','true');copy.inert=true;copy.classList.add('exit-panel');
+ Object.assign(copy.style,{left:rect.x+'px',top:rect.y+'px',width:rect.w+'px',height:rect.h+'px',bottom:'auto'});
+ desktop.appendChild(copy);
+ let anim=copy.animate([{opacity:1},{opacity:0}],{duration:Math.min(150,speed()*.36),easing:'ease-out',fill:'both'});
+ anim.finished.then(()=>copy.remove()).catch(()=>copy.remove());
+}
+function show(id,force=false){
+ if(id&&!names[id])return;
+ let next=(!force&&active===id)?'':id;
+ if(next===active)return;
+ let old=active;
+ if(old){
+  let panel=document.getElementById(old),from=localBox(panel),to=localBox(anchor(old));
+  if(reveals.has(old)){reveals.get(old).cancel();reveals.delete(old)}
+  fadeOut(panel,from);panel.classList.remove('open');morph(from,to,false);
+ }
+ active=next;
+ if(next){
+  let panel=document.getElementById(next);place(next);panel.classList.add('open');
+  let from=localBox(anchor(next)),to=localBox(panel);morph(from,to,true);
+  if(!reduced()){
+   let anim=panel.animate([{opacity:0,transform:'translateY(9px)'},{opacity:0,transform:'translateY(9px)',offset:.22},{opacity:1,transform:'translateY(0)'}],{duration:speed(),easing:'cubic-bezier(.2,.75,.2,1)'});
+   reveals.set(next,anim);anim.finished.then(()=>{if(reveals.get(next)===anim)reveals.delete(next)}).catch(()=>{});
+  }
+ }
+ setSelected();
+}
+function manual(id){demoRun++;let b=document.getElementById('play-demo');b.dataset.playing='no';b.textContent='▶ Play sequence';show(id)}
+document.querySelectorAll('[data-panel]').forEach(el=>el.onclick=()=>manual(el.dataset.panel));
+document.querySelectorAll('[data-close]').forEach(el=>el.onclick=()=>manual(active));
+central.onclick=()=>manual('home');
+document.querySelectorAll('[data-demo]').forEach(el=>el.onclick=()=>manual(el.dataset.demo));
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active)manual(active)});
+document.getElementById('play-demo').onclick=async()=>{
+ let btn=document.getElementById('play-demo');
+ if(btn.dataset.playing==='yes'){demoRun++;btn.dataset.playing='no';btn.textContent='▶ Play sequence';return}
+ let run=++demoRun;btn.dataset.playing='yes';btn.textContent='■ Stop sequence';
+ for(let id of ['quick','home','notifications','start','home']){
+  if(run!==demoRun)break;show(id,true);await new Promise(r=>setTimeout(r,speed()+800));
+ }
+ if(run===demoRun){btn.dataset.playing='no';btn.textContent='▶ Play sequence'}
+};
+document.querySelectorAll('.dismiss').forEach(el=>el.onclick=()=>{el.closest('.notice').remove();let n=document.querySelectorAll('#notifications .notice').length;document.getElementById('notice-count').textContent=n?n+' new update'+(n===1?'':'s'):'All caught up'});
+if(active)place(active);setSelected();
+addEventListener('resize',()=>{if(active)place(active)});
+document.querySelectorAll('.tile').forEach(b=>b.onclick=()=>{let on=b.classList.toggle('active');b.querySelector('span').lastChild.textContent=on?(b.textContent.includes('Wi-Fi')?'Connected':'On'):'Off'});
+let playing=true,tracks=[['Ocean Drive','Night Sessions'],['Blue Hour','Ambient Works'],['Afterglow','Night Sessions']],track=0;
+document.querySelector('#play').onclick=()=>{playing=!playing;document.querySelector('#play').textContent=playing?'Ⅱ':'▶';document.querySelector('#play').setAttribute('aria-label',playing?'Pause music':'Play music')};
+function change(n){track=(track+n+tracks.length)%tracks.length;document.querySelector('.music strong').textContent=tracks[track][0];document.querySelector('.music strong + .sub').textContent=tracks[track][1]}
+document.querySelector('#prev').onclick=()=>change(-1);document.querySelector('#next').onclick=()=>change(1);
+[['bright','brightval'],['vol','volval']].forEach(([a,b])=>document.getElementById(a).oninput=e=>document.getElementById(b).textContent=e.target.value+'%');
+document.querySelectorAll('[data-theme]').forEach(b=>b.onclick=()=>{document.querySelector('.wall').style.filter=({cool:'none',warm:'hue-rotate(95deg) saturate(1.15)',dark:'brightness(.57) saturate(.9)',red:'hue-rotate(140deg) brightness(.68) saturate(1.5)'})[b.dataset.theme];if(b.dataset.theme==='red'){document.getElementById('glass-color').value='#c84450';applyMaterial()}document.querySelectorAll('[data-theme]').forEach(x=>x.classList.toggle('selected',x===b))});
+function tick(){let d=new Date();document.querySelector('#clock').textContent=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',hour12:false});document.querySelector('#date').textContent=d.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})}tick();setInterval(tick,15000);
+
+const materials={
+ clear:[5,8,75,72,12,30,'#c3e8ff'],
+ regular:[48,35,65,65,25,55,'#91c5ee'],
+ frosted:[90,50,20,30,5,40,'#b7d3e6'],
+ tinted:[35,85,48,48,14,65,'#7969dc'],
+ slab:[65,40,15,35,0,35,'#9bb8d1'],
+ prism:[25,28,90,85,85,65,'#8dcaff']
+};
+const keys=['blur','tint','refract','rim','split','shadow'];
+const sliders=keys.map(k=>document.getElementById('glass-'+k));
+const color=document.getElementById('glass-color');
+function applyMaterial(){
+ let [blur,tint,refract,rim,split,shadow]=sliders.map(s=>Number(s.value));
+ let rgb=color.value.slice(1).match(/../g).map(h=>parseInt(h,16)).join(',');
+ let style=document.documentElement.style;
+ let vars={'--tint-rgb':rgb,'--tint-alpha':(.035+tint*.0055).toFixed(3),'--body-alpha':(.06+tint*.0036).toFixed(3),'--glass-blur':(blur*.48)+'px','--saturation':(1+split*.008+refract*.003).toFixed(2),'--rim-alpha':(.08+rim*.0085).toFixed(3),'--edge-width':(1+refract*.095)+'px','--edge-alpha':(refract*.006).toFixed(3),'--split-alpha':(split*.007).toFixed(3),'--shine':(refract*.0025).toFixed(3),'--shadow-y':(shadow*.22)+'px','--shadow-blur':(shadow*.6)+'px','--shadow-alpha':(shadow*.0065).toFixed(3)};
+ Object.entries(vars).forEach(([k,v])=>style.setProperty(k,v));
+ sliders.forEach((s,i)=>{document.getElementById('out-'+keys[i]).textContent=s.value+'%';s.style.setProperty('--pct',s.value+'%')});
+ let match=Object.keys(materials).find(k=>materials[k].every((v,i)=>i===6?v.toLowerCase()===color.value.toLowerCase():v===Number(sliders[i].value)));
+ document.querySelectorAll('[data-preset]').forEach(b=>{let on=b.dataset.preset===match;b.classList.toggle('selected',on);b.setAttribute('aria-pressed',String(on))});
+}
+function preset(name){let v=materials[name];sliders.forEach((s,i)=>s.value=v[i]);color.value=v[6];applyMaterial()}
+document.querySelectorAll('[data-preset]').forEach(b=>b.addEventListener('click',()=>preset(b.dataset.preset)));
+sliders.forEach(s=>s.addEventListener('input',applyMaterial));color.addEventListener('input',applyMaterial);
+document.getElementById('reset-glass').addEventListener('click',()=>preset('regular'));preset('regular');
+</script></body></html>

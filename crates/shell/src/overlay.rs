@@ -653,7 +653,11 @@ impl Overlay {
         // Beside an upright bar a panel comes out of its island and goes back into it.
         let (side, scale) = (self.side, self.scale);
         let source = |w: &What, bar: &[(Island, Surface)]| {
-            let i = panel_owner(w).filter(|i| edge.upright() && *w != What::Start && side.shows(*i))?;
+            // Floating panels unfold from their own island on every edge of the screen.
+            let i = if *w == What::Start && floats(st, w) { Island::Apps } else { panel_owner(w)? };
+            if (!edge.upright() && !floats(st, w)) || (edge.upright() && (!side.shows(i) || (*w == What::Start && !floats(st, w)))) {
+                return None;
+            }
             let r = bar.iter().find(|b| b.0 == i).map(|b| b.1.rect)?;
             Some(Shape { rect: px(r, scale), radius: views::radius(st, &What::Island(i), (r.w, r.h)) * scale })
         };
@@ -682,11 +686,9 @@ impl Overlay {
                     let opens = matches!(s.what, What::Island(_)) && !matches!(what, What::Island(_));
                     shut |= !matches!(s.what, What::Island(_)) && matches!(what, What::Island(_));
                     // Growing swings a little, going back does not.
-                    let switching_pill_status = matches!(
-                        (&s.what, panel.as_ref().map(|p| &p.what)),
-                        (What::Home, Some(What::Calendar | What::Quick(_)))
-                            | (What::Calendar | What::Quick(_), Some(What::Home))
-                    ) && matches!(what, What::Island(_));
+                    let switching_pill_status =
+                        matches!((&s.what, panel.as_ref().map(|p| &p.what)), (What::Home, Some(What::Calendar | What::Quick(_))) | (What::Calendar | What::Quick(_), Some(What::Home)))
+                            && matches!(what, What::Island(_));
                     let spring = match panel {
                         _ if held || unseen => None,
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),

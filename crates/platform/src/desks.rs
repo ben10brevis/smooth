@@ -150,6 +150,14 @@ mod tests {
     }
     #[test]
     fn watching_ends_when_nobody_cares() {
+        // Virtual desktop registry keys may be absent in non-interactive sessions.
+        let mut key = HKEY::default();
+        unsafe {
+            if RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(PLACE), None, KEY_NOTIFY, &mut key).is_err() {
+                return;
+            }
+            let _ = RegCloseKey(key);
+        }
         let (tx, rx) = std::sync::mpsc::channel();
         let tx = std::sync::Mutex::new(tx);
         let w = watch(Arc::new(move |d: Desks| _ = tx.lock().unwrap().send(d))).unwrap();
