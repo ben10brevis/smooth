@@ -310,7 +310,17 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn chosen(&self, r: Rect, radius: f32, strength: f32) {
         match self.c.edge {
             Some(_) => self.p.stroke(r.inset(1.0, 1.0), radius - 1.0, 2.0, self.c.accent),
-            None => self.p.fill(r, radius, self.c.accent.alpha(strength)),
+            None => {
+                self.p.fill(r, radius, self.c.accent.alpha(strength));
+                if r.w > 8.0 && r.h > 8.0 {
+                    self.p.stroke(
+                        r.inset(0.5, 0.5),
+                        (radius - 0.5).max(0.0),
+                        1.0,
+                        Color::WHITE.alpha(if self.c.dark { 0.24 } else { 0.55 }),
+                    );
+                }
+            }
         }
     }
     /// The same in the colour of a song, fading to the right.
@@ -379,11 +389,12 @@ impl<'a, 'p> Ui<'a, 'p> {
         let t = rect(r.right() - pad - 42.0, r.cy() - 12.0, 42.0, 24.0);
         if on {
             self.p.fill(t, 12.0, self.c.accent);
+            self.p.stroke(t.inset(0.5, 0.5), 11.5, 1.0, Color::WHITE.alpha(0.32));
         } else {
             self.plate(t, 12.0, self.c.track);
         }
         let x = if on { t.right() - 12.0 } else { t.x + 12.0 };
-        self.p.circle(x, t.cy(), 8.5, if on { self.c.on_accent } else { self.c.dim });
+        self.p.circle(x, t.cy(), 8.8, if on { Color::WHITE } else { Color::WHITE.alpha(if self.c.dark { 0.82 } else { 0.95 }) });
     }
     /// A thick slider with an icon inside.
     pub fn slider(&mut self, r: Rect, value: f32, glyph: Option<char>, label: &str, slide: Slide) -> &mut Spot {
@@ -402,7 +413,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         s
     }
     pub fn segments(&mut self, r: Rect, items: &[(String, bool, Act)]) {
-        self.plate(r, 12.0, self.c.well);
+        self.plate(r, r.h / 2.0, self.c.well);
         let (back, ink) = if self.c.edge.is_some() { (self.c.accent, self.c.on_accent) } else { (self.c.raised, self.c.text) };
         // Equal parts, unless one of the texts needs more. Then the others give of what they have to spare.
         let mut left = r.inset(3.0, 3.0);
@@ -414,11 +425,12 @@ impl<'a, 'p> Ui<'a, 'p> {
         for ((label, on, act), need) in items.iter().zip(need) {
             let cell = left.cut_left(if fair { even } else { need + spare });
             left.cut_left(3.0);
+            let pill_r = cell.h / 2.0;
             if *on {
-                self.p.fill(cell, 9.5, back);
+                self.plate(cell, pill_r, back);
             }
             self.center(label, cell.inset(4.0, 0.0), 12.5, if *on { 600 } else { 400 }, if *on { ink } else { self.c.dim });
-            let s = self.spot(cell, label, 9.5, act.clone());
+            let s = self.spot(cell, label, pill_r, act.clone());
             s.role = Role::Radio(*on);
         }
     }
