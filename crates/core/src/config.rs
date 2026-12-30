@@ -267,6 +267,10 @@ pub enum Tile {
     Microphones,
     Cast,
     Accessibility,
+    Clipboard,
+    Sleep,
+    TaskManager,
+    WindowsSettings,
 }
 
 impl Tile {
@@ -289,6 +293,10 @@ impl Tile {
         Tile::Microphones,
         Tile::Cast,
         Tile::Accessibility,
+        Tile::Clipboard,
+        Tile::Sleep,
+        Tile::TaskManager,
+        Tile::WindowsSettings,
     ];
     /// The wide ones come first, and also say how things stand.
     pub fn wide(self) -> bool {
@@ -1214,7 +1222,15 @@ impl Default for Bar {
 impl Default for QuickCfg {
     fn default() -> Self {
         use Tile::*;
-        Self { tiles: vec![Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, Cast, Accessibility], percent: false, all_screens: false, chime: false }
+        Self {
+            tiles: vec![
+                Network, Bluetooth, Sound, Power, Quiet, Focus, Theme, Screenshot, ColourPicker, NightLight, DarkMode, Hotspot, Microphones,
+                Clipboard, Sleep, TaskManager, Cast, Accessibility,
+            ],
+            percent: false,
+            all_screens: false,
+            chime: false,
+        }
     }
 }
 impl Default for Status {

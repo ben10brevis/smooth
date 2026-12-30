@@ -157,6 +157,10 @@ pub fn tile(t: Tile) -> (char, &'static str) {
         Tile::Microphones => (g::MIC_OFF, tr("Mute microphones")),
         Tile::Cast => (g::CAST, tr("Cast")),
         Tile::Accessibility => (g::ACCESS, tr("Accessibility")),
+        Tile::Clipboard => (g::STASH, tr("Clipboard")),
+        Tile::Sleep => (g::MOON, tr("Sleep")),
+        Tile::TaskManager => (g::SPEED, tr("Task Manager")),
+        Tile::WindowsSettings => (g::SETTINGS, tr("Windows settings")),
     }
 }
 /// Where a right click leads: to the page Windows has for it, or else to the list of tiles.
@@ -173,6 +177,8 @@ fn page(t: Tile) -> Act {
         Tile::Hotspot => smooth_platform::hotspot::PAGE,
         Tile::BatterySaver => "ms-settings:batterysaver",
         Tile::Accessibility => "ms-settings:easeofaccess",
+        Tile::Sleep => "ms-settings:powersleep",
+        Tile::WindowsSettings => "ms-settings:",
         _ => return Act::Open(What::Settings(Page::Quick)),
     };
     Act::Url(page.into())
@@ -417,6 +423,10 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
         }
         Tile::Cast => (None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
         Tile::Accessibility => (None, page(t)),
+        Tile::Clipboard => (None, Act::Open(What::Clips)),
+        Tile::Sleep => (None, Act::Session(Session::Sleep)),
+        Tile::TaskManager => (None, Act::Url(smooth_platform::util::system("taskmgr.exe"))),
+        Tile::WindowsSettings => (None, Act::Url("ms-settings:".into())),
         _ => return,
     };
     small(ui, r, t, glyph, name, on, act);
