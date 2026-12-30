@@ -62,6 +62,27 @@ float3 SetLum(float3 c, float l) {
     return c;
 }
 
+float Cdf(float z) {
+    float t = 1.0 / (1.0 + 0.2316419 * abs(z));
+    float q = 0.3989423 * exp(-0.5 * z * z) * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+    return z > 0.0 ? 1.0 - q : q;
+}
+
+float Inner(float2 p, float2 h, float r, float2 off, float spread, float blur) {
+    float2 b = h - spread;
+    return Cdf(sdRoundRect(p - off, b, max(r - spread, 0.0)) / max(blur * 0.5, 0.05));
+}
+
+// Measured macOS 27 Dock / Liquid Glass fill (from BubuOS MIT shader)
+float3 MacGlassFill(float3 c, float dark) {
+    float l0 = Lum(c);
+    float3 day = saturate(l0 * 0.726 + 0.160 + (c - l0) * 1.25);
+    float3 night = lerp(c, SetLum(c, 0.271), 0.5);
+    night = lerp(night, max(night + 0.102 - 1.0, 0.0), 0.1);
+    night = max(night, 0.08);
+    return lerp(day, night, dark);
+}
+
 float3 SampleBlur(float2 uv, float radiusPx, float2 invScreen) {
     if (radiusPx < 0.5) return gDesktop.SampleLevel(gLinear, saturate(uv), 0).rgb;
     // 36-tap Golden-Angle Vogel-disk bokeh blur for creamy, artifact-free frosted glass.
@@ -112,26 +133,20 @@ float4 PSMain(VSOut i) : SV_Target {
     float cb = SampleBlur(baseUv + off - ca, uGlass.z, invScreen).b;
     float3 refr = float3(cr, cg, cb);
 
-    // macOS 27 Tahoe desktop glass: crystal-clear optical depth + cool luminous separation
-    float l0 = Lum(refr);
-    refr = saturate(lerp(float3(l0, l0, l0), refr, 1.34));
+    // macOS 27 (BubuOS MIT) real-Mac KitFill + KitInner optical glass stack
+    float3 kit = MacGlassFill(refr, uScreen.w);
     float tintA = saturate(uTint.x);
-    float depthGrad = lerp(0.042, -0.022, i.uv.y);
-    float innerGlow = smoothstep(bevelW * 2.5, 0.0, edgeDist) * 0.055;
-    float3 darkBase = max(SetLum(refr, lerp(l0, 0.24, 0.62)), 0.10) + float3(0.042, 0.052, 0.072);
-    float3 darkFill = lerp(refr * 0.72 + 0.055, darkBase, clamp(tintA + 0.24, 0.36, 0.92)) + depthGrad + innerGlow;
-    float3 lightFill = lerp(refr, saturate(l0 * 0.54 + 0.38 + (refr - l0) * 1.22), clamp(tintA + 0.18, 0.36, 0.92)) + depthGrad * 0.85 + innerGlow;
-    float3 glass = lerp(lightFill, darkFill, uScreen.w);
+    float3 glass = lerp(refr, kit, clamp(tintA + 0.45, 0.55, 1.0));
 
-    // 3D bevel thickness shading + dual directional specular rim
+    float day = 1.0 - uScreen.w;
+    float kitInner =
+        0.086 * (Inner(p, halfSize, r, float2(0.0, -16.0), -16.0, 16.0) + Inner(p, halfSize, r, float2(0.0, 16.0), -16.0, 16.0))
+        + lerp(0.502, 0.86, day) * (Inner(p, halfSize, r, float2(0.0, -2.5), -2.5, 1.5) + Inner(p, halfSize, r, float2(0.0, 2.5), -2.5, 1.5));
     float diagTop = saturate(dot(nrm, normalize(float2(-0.7, -0.7))) * 0.5 + 0.5);
     float diagBot = saturate(dot(nrm, normalize(float2(0.7, 0.7))) * 0.5 + 0.5);
-    float innerMeniscus = smoothstep(0.0, 0.55, bevelT) * (1.0 - smoothstep(0.65, 1.0, bevelT));
-    float bevelLight = innerMeniscus * (0.05 + 0.18 * diagTop + 0.08 * diagBot) * uGlass.w;
-    float bevelDepth = smoothstep(0.15, 0.55, bevelT) * (1.0 - bevelT) * 0.08;
-    float spec = exp(-abs(edgeDist - 1.1) * 1.1) * (0.12 + 0.36 * pow(diagTop, 2.0) + 0.16 * pow(diagBot, 2.0));
-    float hairline = smoothstep(-1.6, -0.1, sd) * 0.32;
-    glass = glass - bevelDepth + bevelLight + (spec + hairline) * uGlass.w;
+    float spec = exp(-abs(edgeDist - 1.1) * 1.15) * (0.08 + 0.24 * pow(diagTop, 2.0) + 0.10 * pow(diagBot, 2.0));
+    float hairline = smoothstep(-1.5, -0.1, sd) * 0.22;
+    glass += (kitInner * 0.65 + spec + hairline) * uGlass.w;
 
     glass = saturate(glass);
     return float4(glass * aa, aa);
