@@ -123,7 +123,7 @@ pub fn topics(w: &What) -> u32 {
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
         What::Switcher => VIEW | ICONS | EDIT,
-        What::Quick(_) => SOUND | NET | POWER | PRIVACY | TRAY | ICONS | VIEW | EDIT | TIMER,
+        What::Quick(_) => MEDIA | SOUND | NET | POWER | PRIVACY | TRAY | ICONS | VIEW | EDIT | TIMER,
         What::Weather => WEATHER | VIEW,
         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
         What::Carried(_) => APPS | ICONS,
@@ -198,7 +198,13 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
         What::Start => (format!("start{}", st.draft(Field::Search).trim().is_empty()), String::new()),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(_) if settings::finding(st) => ("settings".into(), "find".into()),
+        What::Settings(Page::Buttons) => {
+            let size = st.cfg.quick.dimensions(st.cfg.general.density);
+            let preset = smooth_core::config::QuickCfg::SIZES.iter().position(|d| *d == size);
+            ("settings".into(), format!("Buttons {preset:?} {}", st.cfg.quick.labels))
+        }
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
+        What::Quick(Quick::Main) => (format!("Quick(Main) {:?} {:?} {}", st.cfg.quick.tiles, st.cfg.quick.dimensions(st.cfg.general.density), st.cfg.quick.labels), String::new()),
         What::Tip(_) => ("tip".into(), String::new()),
         w => (format!("{w:?}"), String::new()),
     };
@@ -246,6 +252,7 @@ pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
     let round = match what {
         What::Island(_) => (w.min(h) / 2.0).min(24.0),
         What::Menu(_) | What::Widget(smooth_core::config::Island::Tray) => 18.0,
+        What::Quick(_) => 36.,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
         What::Widget(_) | What::Weather | What::Calendar | What::Windows(_) | What::Note => 24.0,

@@ -193,25 +193,49 @@ pub fn useful(st: &State, t: Tile) -> bool {
 fn tiles(st: &State, wide: bool) -> Vec<Tile> {
     st.cfg.quick.tiles.iter().copied().filter(|t| t.wide() == wide && useful(st, *t)).collect()
 }
-const WIDE: (usize, f32) = (2, 62.0);
-const SMALL: (usize, f32) = (4, 66.0);
-/// What so many tiles take up, with the gap below them.
-fn tiles_height(n: usize, (cols, h): (usize, f32)) -> f32 {
-    match n.div_ceil(cols) {
-        0 => 0.0,
-        rows => rows as f32 * (h + 8.0) + 4.0,
+const GAP: f32 = 10.;
+const ROW: f32 = 56.;
+const PLAYER: f32 = ROW * 2. + GAP;
+const SLIDER: f32 = 44.;
+
+struct Grid {
+    width: f32,
+    columns: usize,
+    height: f32,
+    gap: f32,
+    icon: f32,
+    label: f32,
+    radius: f32,
+}
+impl Grid {
+    fn new(st: &State, width: f32) -> Self {
+        let [target, height, icon, label, gap, radius] = st.cfg.quick.dimensions(st.cfg.general.density).map(f32::from);
+        let label = if st.cfg.quick.labels { label } else { 0. };
+        // Narrow screens can shrink the preferred width rather than losing half a row.
+        let columns = (((width + gap) / (target + gap)).floor() as usize).max(1);
+        let columns = if columns == 1 && width >= 310. { 2 } else { columns };
+        let height = height.max(icon + if label > 0. { label + 19. } else { 12. });
+        Self { width: (columns as f32 * (target + gap) - gap).min(width), columns, height, gap, icon, label, radius }
+    }
+    fn total(&self, count: usize) -> f32 {
+        let rows = count.div_ceil(self.columns);
+        rows as f32 * self.height + rows.saturating_sub(1) as f32 * self.gap
     }
 }
-fn small_height(st: &State) -> f32 {
-    let h = tiles_height(tiles(st, false).len(), (st.cfg.general.density as usize, SMALL.1));
-    // The mixer takes their place, and has to fit into it.
+fn header_height(st: &State, ctx: Ctx, width: f32) -> f32 {
+    let n = tiles(st, true).len();
+    let side = if width >= 414. { n.min(2) } else { 0 };
+    let columns = if width < 310. { 1 } else { 2 };
+    PLAYER + GAP + (n - side).div_ceil(columns) as f32 * (ROW + GAP) + (1 + usize::from(brightness(st, ctx).is_some())) as f32 * (SLIDER + GAP)
+}
+fn grid_height(st: &State, width: f32) -> f32 {
+    let h = Grid::new(st, width).total(tiles(st, false).len());
     if st.mixer {
-        h.max(tiles_height(8, SMALL))
+        h.max(144.)
     } else {
         h
     }
 }
-
 /// The icons in the background, and the last row.
 fn foot_height(st: &State) -> f32 {
     match tray(st).len().div_ceil(TRAY_COLS) {
@@ -223,8 +247,10 @@ fn foot_height(st: &State) -> f32 {
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
-            let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
-            PAD * 2.0 + tiles_height(tiles(st, true).len(), WIDE) + sliders * 48.0 + small_height(st) + foot_height(st)
+            let width = 484_f32.min(ctx.w - 24.);
+            let inner = width - 2. * PAD;
+            let total = 2. * PAD + header_height(st, ctx, inner) + grid_height(st, inner) + GAP + foot_height(st);
+            return (width, total.min(ctx.h - 24.));
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Vpn => (PAD * 2.0 + 48.0 + (st.net.vpns.len() as f32 * 48.0).max(150.0) + 46.0).min(440.0),
@@ -291,14 +317,10 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
 #[allow(clippy::too_many_arguments)]
 fn wide(ui: &mut Ui, r: Rect, t: Tile, glyph: char, title: &str, sub: &str, on: bool, act: Act, more: Option<Act>) {
     let c = ui.c;
-    if on {
-        ui.chosen(r, 17.0, 0.24);
-    } else {
-        ui.plate(r, 17.0, c.card);
-    }
+    lens(ui, r, 24., false);
     // Some have nothing to switch and only lead further.
     let role = if matches!(act, Act::Open(_) | Act::Url(_)) { Role::Button } else { Role::Toggle(on) };
-    let s = ui.spot(r, &format!("{title}: {sub}"), 17.0, act);
+    let s = ui.spot(r, &format!("{title}: {sub}"), 24.0, act);
     s.role = role;
     s.tile = Some(t);
     s.alt = page(t);
@@ -319,19 +341,33 @@ fn wide(ui: &mut Ui, r: Rect, t: Tile, glyph: char, title: &str, sub: &str, on: 
 fn small(ui: &mut Ui, r: Rect, t: Tile, glyph: char, label: &str, on: Option<bool>, act: Act) {
     let c = ui.c;
     let lit = on == Some(true);
-    if lit {
-        ui.p.fill(r, 15.0, c.accent);
-    } else {
-        ui.plate(r, 15.0, c.card);
+    let grid = Grid::new(ui.st, r.w);
+    let radius = grid.radius.min(r.h.min(r.w) * 0.5);
+    let ink = if lit && c.edge.is_none() { c.on_accent } else { c.text };
+    lens(ui, r, radius, lit);
+    let mut area = r.inset(4., 4.);
+    if grid.label > 0. {
+        let size = grid.label;
+        let short = if label == tr("Do not disturb") && ui.p.measure(label, size, 500) > area.w { tr("Quiet") } else { label };
+        let mut name = area.cut_bottom(size + 8.);
+        name.y -= 1.;
+        let fitted = (size * (name.w - 2.) / ui.p.measure(short, size, 500).max(1.)).clamp(9., size);
+        if ui.p.measure(short, fitted, 500) > name.w && short.contains(' ') {
+            let (left, right) = short.split_once(' ').unwrap();
+            let line = 12.;
+            name.y = name.bottom() - line * 2.;
+            name.h = line;
+            ui.center(left, name, 9., 500, ink);
+            name.y += line;
+            ui.center(right, name, 9., 500, ink);
+            area.h = r.h - 32.;
+        } else {
+            ui.center(short, name, fitted, 500, ink);
+        }
     }
-    ui.p.icon(glyph, rect(r.x, r.y + 9.0, r.w, 24.0), 17.0, if lit { c.on_accent } else { c.text });
-    let name = rect(r.x + 2.0, r.bottom() - 25.0, r.w - 4.0, 16.0);
-    // The same name as in the settings, or a shorter one where a language has no room for it.
-    let short = if label == tr("Do not disturb") && ui.p.measure(label, 10.8, 400) > name.w { tr("Quiet") } else { label };
-    // Some languages need a little more room. Smaller letters are a little wider in proportion.
-    let size = (10.8 * (name.w - 1.0) / ui.p.measure(short, 10.8, 400)).clamp(9.6, 10.8);
-    ui.center(short, name, size, 400, if lit { c.on_accent } else { c.dim });
-    let s = ui.spot(r, label, 15.0, act);
+    ui.p.icon(glyph, area, grid.icon.min(area.h - 2.), ink);
+    let s = ui.spot(r, label, radius, act);
+    s.tip = Some(label.into());
     s.tile = Some(t);
     s.alt = page(t);
     if let Some(v) = on {
@@ -437,18 +473,34 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
     small(ui, r, t, glyph, name, on, act);
 }
 
+pub(super) fn preview(ui: &mut Ui, area: Rect) {
+    let grid = Grid::new(ui.st, area.w);
+    let start = ui.out.spots.len();
+    let row = area.center(grid.width, grid.height);
+    for (tile, r) in tiles(ui.st, false).into_iter().zip(row.columns(grid.columns, grid.gap)) {
+        small_tile(ui, r, tile);
+    }
+    // These are samples, never invoke system commands from the editor.
+    ui.out.spots.truncate(start);
+}
+
 fn small_tiles(ui: &mut Ui, mut a: Rect) {
-    let columns = ui.st.cfg.general.density as usize;
-    for row in tiles(ui.st, false).chunks(columns) {
-        for (t, r) in row.iter().zip(a.cut_top(SMALL.1).columns(columns, 8.0)) {
+    let grid = Grid::new(ui.st, a.w);
+    a = a.center(grid.width, a.h);
+    for row in tiles(ui.st, false).chunks(grid.columns) {
+        for (t, r) in row.iter().zip(a.cut_top(grid.height).columns(grid.columns, grid.gap)) {
             small_tile(ui, r, *t);
         }
-        a.cut_top(8.0);
+        a.cut_top(grid.gap);
     }
 }
 
 /// What a slider is set to, at its end. The filled part may reach into the text, which changes its colour there.
 fn level(ui: &mut Ui, r: Rect, v: f32, text: &str) {
+    if ui.c.edge.is_none() {
+        let rim = smooth_core::color::Color::WHITE.alpha(0.18 * ui.st.cfg.look.edge_rim);
+        ui.p.stroke(r.inset(0.5, 0.5), r.h / 2. - 0.5, 1., rim);
+    }
     if !ui.st.cfg.quick.percent {
         return;
     }
@@ -461,28 +513,112 @@ fn level(ui: &mut Ui, r: Rect, v: f32, text: &str) {
     }
 }
 
-fn main(ui: &mut Ui, mut a: Rect) {
+fn lens(ui: &Ui, r: Rect, radius: f32, lit: bool) {
+    use smooth_core::color::Color;
+    let c = ui.c;
+    if c.edge.is_some() {
+        ui.plate(r, radius, c.card);
+        return;
+    }
+    let strength = ui.st.cfg.look.edge_rim / 1.6;
+    let mut shadow = r;
+    shadow.y += 2.;
+    ui.p.fill(shadow, radius, Color::BLACK.alpha(ui.st.cfg.look.shadows * 0.002));
+    let base = if lit {
+        c.accent
+    } else if c.dark {
+        Color::WHITE.alpha(0.105)
+    } else {
+        Color::WHITE.alpha(0.64)
+    };
+    ui.p.fill(r, radius, base);
+    ui.p.fill_gradient(r, radius, &[(0., Color::WHITE.alpha(0.19 * strength)), (0.38, Color::WHITE.alpha(0.025)), (1., Color::BLACK.alpha(0.055))], false);
+    ui.p.stroke(r.inset(0.5, 0.5), radius - 0.5, 1., Color::WHITE.alpha(0.12 + strength * 0.15));
+}
+fn media(ui: &mut Ui, r: Rect) {
+    use smooth_platform::media::Cmd;
+    let (st, c) = (ui.st, ui.c);
+    lens(ui, r, 25., false);
+    if c.edge.is_none() {
+        ui.wash(r, 25., if st.track.is_some() { super::bar::music_color(st) } else { c.accent }, 0.025);
+    }
+    let mut a = r.inset(12., 9.);
+    let line = a.cut_bottom(16.);
+    let bar = line.center(line.w, 4.);
+    ui.p.fill(bar, 2., c.track);
+    let mut info = a.cut_top(48.);
+    let art = info.cut_left(44.).center(44., 44.);
+    info.cut_left(9.);
+    ui.icon_button(info.cut_right(30.).center(30., 30.), g::SPEAKER, tr("Sound"), Act::Open(What::Quick(Quick::Sound)));
+    let Some(t) = st.track.as_ref() else {
+        ui.plate(art, 13., c.track);
+        ui.p.icon(g::HEADPHONES, art, 23., c.text);
+        ui.text(tr("Nothing is playing"), info, 12., 600, c.text);
+        for (glyph, key) in [g::PREV, g::PLAY, g::NEXT].into_iter().zip(a.center(144., 32.).columns(3, 0.)) {
+            ui.p.icon(glyph, key, 16., c.faint);
+        }
+        return;
+    };
+    if let Some(k) = &st.cover {
+        ui.p.image(&k.1, art, 12., 1.);
+    } else {
+        ui.picture(&IconRef::App(t.app.clone()), art.center(34., 34.));
+    }
+    ui.spot(art, tr("Open"), 12., Act::Open(What::Player));
+    ui.text(&t.title, info.cut_top(24.), 13., 600, c.text);
+    ui.text(&t.artist, info, 12., 400, c.dim);
+    super::home::transport_keys(ui, a, t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
+    if t.duration > 0. {
+        let v = (t.now() / t.duration).clamp(0., 1.) as f32;
+        ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.), 4.), 2., c.text);
+        if t.can_seek {
+            let s = ui.spot(line, tr("Position"), 0., Act::Slide(Slide::Seek));
+            s.role = Role::Slider;
+            s.glow = None;
+            s.value = v;
+        }
+    }
+}
+fn header(ui: &mut Ui, a: &mut Rect) {
     let (st, c) = (ui.st, ui.c);
     let all = tiles(st, true);
-    let mut area = a.cut_top(tiles_height(all.len(), WIDE));
-    for row in all.chunks(WIDE.0) {
-        // One without a neighbour has the row for itself.
-        for (t, r) in row.iter().zip(area.cut_top(WIDE.1).columns(row.len(), 8.0)) {
+    let mut top = a.cut_top(PLAYER);
+    let side = if a.w >= 414. { all.len().min(2) } else { 0 };
+    if side > 0 {
+        let mut stack = top.cut_right((top.w - GAP) * 0.455);
+        top.cut_right(GAP);
+        for t in &all[..side] {
+            wide_tile(ui, stack.cut_top(if side == 1 { PLAYER } else { ROW }), *t);
+            stack.cut_top(GAP);
+        }
+    }
+    media(ui, top);
+    a.cut_top(GAP);
+    for row in all[side..].chunks(if a.w < 310. { 1 } else { 2 }) {
+        for (t, r) in row.iter().zip(a.cut_top(ROW).columns(row.len(), GAP)) {
             wide_tile(ui, r, *t);
         }
-        area.cut_top(8.0);
+        a.cut_top(GAP);
     }
     if let Some(s) = brightness(st, ui.ctx) {
-        let r = a.cut_top(38.0);
+        let r = a.cut_top(SLIDER);
         ui.slider(r, s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
         level(ui, r, s.level, &percent(s.level));
         a.cut_top(10.0);
     }
-    let mut volume = a.cut_top(38.0);
+    let mut volume = a.cut_top(SLIDER);
     let button = volume.cut_right(38.0);
     volume.cut_right(6.0);
+    let mute = volume.cut_left(SLIDER);
+    volume.cut_left(6.);
+    lens(ui, mute, SLIDER / 2., st.sound.muted);
+    let action = if st.sound.muted { tr("Unmute") } else { tr("Mute") };
+    ui.p.icon(volume_glyph(st), mute, 17., if st.sound.muted && c.edge.is_none() { c.on_accent } else { c.text });
+    let s = ui.spot(mute, action, SLIDER / 2., Act::Mute);
+    s.tip = Some(action.into());
+    s.role = Role::Toggle(st.sound.muted);
     let loud = if st.sound.muted { 0.0 } else { st.sound.volume };
-    ui.slider(volume, loud, Some(volume_glyph(st)), tr("Volume"), Slide::Volume).alt = Act::Open(What::Quick(Quick::Sound));
+    ui.slider(volume, loud, None, tr("Volume"), Slide::Volume).alt = Act::Open(What::Quick(Quick::Sound));
     level(ui, volume, loud, &if st.sound.muted { tr("Muted").to_string() } else { percent(loud) });
     a.cut_top(10.0);
 
@@ -490,22 +626,10 @@ fn main(ui: &mut Ui, mut a: Rect) {
     let toggle = ui.icon_button(button, if st.mixer { g::UP } else { g::DOWN }, label, Act::Mixer);
     toggle.role = Role::Toggle(st.mixer);
     toggle.tip = Some(label.into());
-
-    // Use the tile area so the volume control and the tray stay under the pointer.
-    let all = small_height(st);
-    let mut area = a.cut_top(all.min((a.h - foot_height(st)).max(SMALL.1)));
-    if st.mixer {
-        ui.text(label, area.cut_top(28.0).inset(4.0, 0.0), 12.5, 600, c.dim);
-        area.cut_bottom(12.0);
-        ui.out.body = Some((area, session_height(st)));
-    } else if area.h < all - 1.0 {
-        // A low screen has no room for all of them at once.
-        area.cut_bottom(8.0);
-        ui.out.body = Some((area, all - 12.0));
-    } else {
-        small_tiles(ui, area);
-    }
-    let icons = tray(st);
+}
+fn tray_block(ui: &mut Ui, mut a: Rect) {
+    let c = ui.c;
+    let icons = tray(ui.st);
     if !icons.is_empty() {
         let mut heading = a.cut_top(28.0).inset(4.0, 0.0);
         let label = tr("Pin icons");
@@ -515,10 +639,39 @@ fn main(ui: &mut Ui, mut a: Rect) {
         tray_rows(ui, &mut a, &icons, TRAY_COLS);
         a.cut_top(8.0);
     }
-    let mut foot = a.cut_top(36.0);
+}
+fn compact(st: &State, ctx: Ctx, width: f32) -> bool {
+    ctx.h - 24. - 2. * PAD - foot_height(st) - header_height(st, ctx, width) < 112.
+}
+fn main(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let mut foot = a.cut_bottom(36.);
+    if compact(st, ui.ctx, a.w) {
+        let content = header_height(st, ui.ctx, a.w) + if st.mixer { session_height(st) + 28. } else { grid_height(st, a.w) } + GAP + foot_height(st) - 36.;
+        ui.out.body = Some((a, content));
+    } else {
+        header(ui, &mut a);
+        let available = (a.h - foot_height(st) + 36. - GAP).max(0.);
+        let mut area = a.cut_top(available);
+        let total = grid_height(st, area.w);
+        if st.mixer {
+            ui.text(tr("Volume mixer"), area.cut_top(28.), 12.5, 600, c.dim);
+            ui.out.body = Some((area, session_height(st)));
+        } else if total > area.h + 0.5 {
+            ui.out.body = Some((area, total));
+        } else {
+            small_tiles(ui, area);
+        }
+        a.cut_top(GAP);
+        tray_block(ui, a);
+    }
+
     ui.icon_button(foot.cut_right(36.0), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
     ui.icon_button(foot.cut_right(36.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
     ui.icon_button(foot.cut_right(36.0), g::LOCK, tr("Lock"), Act::Session(Session::Lock));
+    let grid = foot.cut_right(36.);
+    super::welcome::mark(ui, grid.center(16., 16.));
+    ui.spot(grid, "Button Size", 18., Act::Open(What::Settings(Page::Buttons))).tip = Some("Button Size".into());
     if let Some(b) = &st.battery {
         ui.p.icon(battery_glyph(b), foot.cut_left(24.0), 18.0, battery_color(b, &c, c.text));
         foot.cut_left(6.0);
@@ -799,6 +952,17 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 choice(ui, a.cut_top(42.0).inset(0.0, 2.0), &p.name, p.active, Act::Plan(p.id));
             }
         }
+        Quick::Main if compact(st, ui.ctx, a.w) => {
+            header(ui, &mut a);
+            if st.mixer {
+                ui.text(tr("Volume mixer"), a.cut_top(28.), 12.5, 600, c.dim);
+                sessions(ui, a.cut_top(session_height(st)));
+            } else {
+                small_tiles(ui, a.cut_top(grid_height(st, a.w)));
+            }
+            a.cut_top(GAP);
+            tray_block(ui, a);
+        }
         Quick::Main if st.mixer => sessions(ui, a),
         Quick::Main => small_tiles(ui, a),
     }
@@ -925,6 +1089,74 @@ mod tests {
         assert_eq!(session_height(&st), 560.0);
     }
     #[test]
+    fn control_center_uses_session_capabilities_and_the_current_monitor() {
+        use crate::ui::tests::{screen, state, Easel};
+        let easel = Easel::new();
+        let mut st = state();
+        let ctx = screen(1080.);
+        let render = |st: &State| easel.draw(st, ctx, size(st, ctx, Quick::Main), |ui| draw(ui, Quick::Main));
+        let idle = render(&st);
+        assert!(!idle.spots.iter().any(|s| matches!(s.act, Act::Media(_) | Act::Slide(Slide::Seek | Slide::Brightness(_)))));
+        assert!(idle.spots.iter().any(|s| matches!(s.act, Act::Open(What::Quick(Quick::Sound)))));
+        st.track = Some(smooth_platform::media::Track {
+            app: String::new(),
+            title: "Song".into(),
+            artist: String::new(),
+            cover: None,
+            playing: false,
+            position: 0.0,
+            duration: 60.0,
+            at: std::time::Instant::now(),
+            can_next: false,
+            can_prev: false,
+            can_seek: false,
+            source: Some(0),
+            sources: 1,
+        });
+        st.screens.push(smooth_platform::power::Screen { monitor: ctx.monitor, level: 0.42 });
+        let paused = render(&st);
+        assert_eq!(paused.spots.iter().filter(|s| matches!(s.act, Act::Media(_))).count(), 1);
+        assert!(!paused.spots.iter().any(|s| matches!(s.act, Act::Slide(Slide::Seek))));
+        assert!(paused.spots.iter().any(|s| matches!(s.act,Act::Slide(Slide::Brightness(m)) if m==ctx.monitor) && s.value == 0.42));
+        let track = st.track.as_mut().unwrap();
+        track.can_next = true;
+        track.can_prev = true;
+        track.can_seek = true;
+        track.playing = true;
+        let playing = render(&st);
+        assert_eq!(playing.spots.iter().filter(|s| matches!(s.act, Act::Media(_))).count(), 3);
+        assert!(playing.spots.iter().any(|s| matches!(s.act, Act::Slide(Slide::Seek))));
+    }
+    #[test]
+    fn grid_reflows_without_losing_or_reordering_actions() {
+        use crate::ui::tests::{screen, state, Easel};
+        let easel = Easel::new();
+        let mut st = state();
+        st.cfg.quick.tiles = Tile::ALL.iter().rev().copied().collect();
+        for (preset, cols) in smooth_core::config::QuickCfg::SIZES.into_iter().zip([5, 4, 3, 2]) {
+            st.cfg.quick.dimensions = preset;
+            assert_eq!(Grid::new(&st, 452.).columns, cols);
+            for (width, height) in [(360., 420.), (480., 650.), (1366., 768.), (1920., 1080.)] {
+                let ctx = Ctx { w: width, ..screen(height) };
+                for labels in [true, false] {
+                    st.cfg.quick.labels = labels;
+                    let (w, h) = size(&st, ctx, Quick::Main);
+                    assert!(w <= width && h <= height);
+                    let mut out = easel.draw(&st, ctx, (w, h), |ui| draw(ui, Quick::Main));
+                    if let Some((a, total)) = out.body {
+                        let list = easel.draw(&st, ctx, (a.w, total), |ui| body(ui, Quick::Main));
+                        assert!(list.spots.iter().all(|s| s.r.bottom() <= total + 0.1 && s.r.right() <= a.w + 0.1));
+                        out.spots.extend(list.spots);
+                    }
+                    let seen: Vec<_> = out.spots.iter().filter_map(|s| s.tile).collect();
+                    assert_eq!(seen, [tiles(&st, true), tiles(&st, false)].concat());
+                    assert!(out.spots.iter().any(|s| matches!(s.act, Act::Slide(Slide::Volume))));
+                    assert!(out.spots.iter().any(|s| matches!(s.act, Act::Mute)));
+                }
+            }
+        }
+    }
+    #[test]
     fn every_tile_that_was_chosen_is_there_and_answers() {
         use crate::ui::tests::{screen, state, Easel};
         let easel = Easel::new();
@@ -938,8 +1170,8 @@ mod tests {
             // Whatever is chosen, the last row ends where the panel does.
             assert_eq!(out.spots.iter().map(|s| s.r.bottom()).fold(0.0, f32::max), h - PAD);
             let slider = out.spots.iter().find(|s| matches!(s.act, Act::Slide(Slide::Volume))).unwrap().r;
-            let above = out.spots.iter().filter(|s| s.r.bottom() <= slider.y && s.r.w > 100.0).count();
-            let below = out.spots.iter().filter(|s| s.r.y >= slider.bottom() && s.r.h == SMALL.1).count();
+            let above = out.spots.iter().filter(|s| s.r.bottom() <= slider.y && s.tile.is_some()).count();
+            let below = out.spots.iter().filter(|s| s.r.y >= slider.bottom() && s.tile.is_some()).count();
             let wide = Tile::ALL[..n].iter().filter(|t| t.wide()).count();
             assert_eq!((above, below), (wide, n - wide));
         }
@@ -950,6 +1182,6 @@ mod tests {
         assert_eq!(out.spots.last().unwrap().r.bottom(), h - PAD);
         let (area, whole) = out.body.unwrap();
         let list = easel.draw(&st, ctx, (area.w, whole), |ui| body(ui, Quick::Main));
-        assert!(area.h < whole && list.spots.last().unwrap().r.bottom() == whole);
+        assert!(area.h < whole && list.spots.last().unwrap().r.bottom() == whole - GAP);
     }
 }

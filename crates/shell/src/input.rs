@@ -1025,6 +1025,12 @@ impl App {
                 self.st.size = Some(General::size_at(v));
                 self.dirty |= topic::VIEW;
             }
+            Slide::ButtonDimension(i) => self.set(|c| {
+                let mut values = c.quick.dimensions(c.general.density);
+                let (min, max) = smooth_core::config::QuickCfg::LIMITS[*i];
+                values[*i] = min + ((max - min) as f32 * v.clamp(0., 1.)).round() as u8;
+                c.quick.dimensions = values;
+            }),
             Slide::Underlay => self.set(|c| {
                 c.look.underlay = (100. * v).round() as u8;
                 c.look.preset = smooth_core::config::GlassPreset::Custom;

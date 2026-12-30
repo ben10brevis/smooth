@@ -239,6 +239,7 @@ pub struct Overlay {
     liquid: Option<smooth_compose::liquid::LiquidEngine>,
     liquid_dark: bool,
     reflect: bool,
+    quick_layer: bool,
     materials: std::collections::HashMap<Island, u8>,
     glass_interval: Duration,
     last_glass: Instant,
@@ -339,6 +340,7 @@ impl Overlay {
             liquid: None,
             liquid_dark: st.pal.dark,
             reflect: false,
+            quick_layer: true,
             materials: Default::default(),
             glass_interval: Duration::from_millis(16),
             last_glass: Instant::now(),
@@ -447,6 +449,7 @@ impl Overlay {
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st), self.edge.inward(-1.0))?;
         self.reflect = st.cfg.general.reflect;
+        self.quick_layer = st.cfg.quick.background_layer;
         self.materials = Island::ALL.iter().filter_map(|i| Some((*i, *st.cfg.general.materials.get(&format!("{i:?}"))?))).collect();
         self.glass_interval = Duration::from_secs_f64(1.0 / f64::from(st.cfg.general.fps.max(30)));
         self.liquid_dark = st.pal.dark;
@@ -1586,10 +1589,14 @@ impl Overlay {
                         }
                         let _ = s.glass.update_liquid(eng, dark, params);
                     }
-                    for s in [&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.cargo].into_iter().flatten() {
-                        let _ = s.glass.update_liquid(eng, dark, params);
-                    }
-                    for (s, _) in &self.leaving {
+                    let panels = [&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.cargo].into_iter().flatten();
+                    for s in panels.chain(self.leaving.iter().map(|(s, _)| s)) {
+                        let mut params = params;
+                        if !self.quick_layer && matches!(s.what, What::Quick(_)) {
+                            // Keep the shader's final contrast guard even with the tint layer off.
+                            params.underlay = 0.;
+                            params.adaptive_backdrop = false;
+                        }
                         let _ = s.glass.update_liquid(eng, dark, params);
                     }
                     if let Some(b) = &self.band {

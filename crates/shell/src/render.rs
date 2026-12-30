@@ -342,6 +342,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Windows(id.into())
         }
         "carried" => What::Carried(61),
+        "quick-idle" => {
+            st.track = None;
+            What::Quick(Quick::Main)
+        }
         "quick" => What::Quick(Quick::Main),
         "quick-all" => {
             st.cfg.quick.tiles = smooth_core::config::Tile::ALL.to_vec();

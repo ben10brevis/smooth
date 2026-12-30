@@ -29,6 +29,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Islands => (g::ISLANDS, tr("Islands")),
         Page::Apps => (g::APPS, tr("Apps and windows")),
         Page::Home => (g::HOME, tr("Home panel")),
+        Page::Buttons => (g::APPS, "Button Size"),
         Page::Quick => (g::SLIDERS, tr("Quick settings")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
@@ -63,7 +64,12 @@ pub fn draw(ui: &mut Ui, p: Page) {
         }
         ui.spot(r, name, 12.0, Act::Open(What::Settings(x))).role = Role::Radio(on);
         let mut q = r.inset(11.0, 0.0);
-        ui.p.icon(gl, q.cut_left(18.0), 15.0, if on { c.accent } else { c.dim });
+        let icon = q.cut_left(18.);
+        if x == Page::Buttons {
+            mark(ui, icon.center(15., 15.));
+        } else {
+            ui.p.icon(gl, icon, 15., if on { c.accent } else { c.dim });
+        }
         q.cut_left(11.0);
         ui.text(name, q, 13.0, if on { 600 } else { 400 }, c.text);
         if x == Page::About && ui.st.update.newer().is_some() {
@@ -328,7 +334,6 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "general.compact",
             "general.snap",
             "general.fps",
-            "general.density",
             "general.beta",
             "general.reflect",
             "general.adaptive_light",
@@ -456,6 +461,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "home.remind_minutes",
             "home.ring",
         ],
+        Page::Buttons => &["quick.dimensions", "quick.labels", "quick.background_layer", "general.density"],
         Page::Quick => &["quick.tiles", "quick.percent", "quick.all_screens", "quick.chime"],
         Page::Search => &[
             "search.engine",
@@ -530,6 +536,7 @@ fn page_rows(l: &mut List, p: Page) {
         Page::Islands => islands(l),
         Page::Apps => apps(l),
         Page::Home => home(l),
+        Page::Buttons => buttons(l),
         Page::Quick => quick(l),
         Page::Search => search(l),
         Page::Alerts => alerts(l),
@@ -552,7 +559,6 @@ fn general(l: &mut List) {
     l.button("Windows taskbar", "Return the taskbar and release Smooth shortcuts", "Restore", Act::Quit);
     l.pick("Glass refresh limit", "", picks!(cfg.general.fps,general.fps;"30 Hz"=>30,"60 Hz"=>60,"90 Hz"=>90,"120 Hz"=>120));
     l.pick("Snap columns", "Drop a window preview near an edge", picks!(cfg.general.snap,general.snap;"Off"=>0,"2"=>2,"3"=>3,"4"=>4));
-    l.pick("Quick tile size", "", picks!(cfg.general.density,general.density;"Large"=>3,"Normal"=>4,"Small"=>5));
     l.toggle("Smooth Command · Alt + Space", "", cfg.general.command, |c| c.general.command ^= true);
     l.toggle("Automatic light and dark themes", "", cfg.general.night, |c| c.general.night ^= true);
     l.toggle("Quiet hours · 22:00 – 07:00", "", cfg.general.scheduled, |c| c.general.scheduled ^= true);
@@ -1093,7 +1099,37 @@ fn home(l: &mut List) {
     l.pick(tr("Remind before events"), tr("Minutes"), picks!(cfg.home.remind_minutes, home.remind_minutes; tr("Off") => 0, "5" => 5, "10" => 10, "15" => 15, "30" => 30, "60" => 60));
 }
 
+fn buttons(l: &mut List) {
+    use smooth_core::config::QuickCfg;
+    let cfg = &l.ui.st.cfg;
+    let values = cfg.quick.dimensions(cfg.general.density);
+    l.section("Control Center");
+    let options: Vec<Pick> = ["Small", "Medium", "Large", "Extra Large"]
+        .into_iter()
+        .zip(QuickCfg::SIZES)
+        .map(|(name, d)| {
+            let item: Pick = (name, d == values, Rc::new(move |c| c.quick.dimensions = d));
+            item
+        })
+        .collect();
+    l.pick("Button size", "", &options);
+    if l.find.is_none() {
+        let a = l.a.cut_top(120.);
+        if !l.dry {
+            super::quick::preview(l.ui, a.center(a.w.min(452.), a.h));
+        }
+    }
+    l.toggle("Show labels", "", cfg.quick.labels, |c| c.quick.labels ^= true);
+    for (i, label) in ["Button width", "Button height", "Icon size", "Label size", "Grid spacing", "Corner radius"].into_iter().enumerate() {
+        let (lo, hi) = QuickCfg::LIMITS[i];
+        l.amount(label, &format!("{} px", values[i]), (values[i] - lo) as f32 / (hi - lo) as f32, Slide::ButtonDimension(i));
+    }
+    l.toggle("Background layer", "Apply the adaptive underlay to live Quick Settings glass", cfg.quick.background_layer, |c| c.quick.background_layer ^= true);
+    l.button("Liquid Glass", "Blur, underlay, transparency, highlights and shadow depth", "Appearance", Act::Open(What::Settings(Page::Look)));
+    l.button("Control Center", "View the current layout", "Open", Act::Open(What::Quick(Quick::Main)));
+}
 fn quick(l: &mut List) {
+    l.button("Button Size", "Customize the grid, icons and labels", "Customize", Act::Open(What::Settings(Page::Buttons)));
     let st = l.ui.st;
     let there = |t: &Tile, wide| t.wide() == wide && super::quick::useful(st, *t);
     for (wide, title) in [(true, tr("Wide tiles")), (false, tr("Small tiles"))] {

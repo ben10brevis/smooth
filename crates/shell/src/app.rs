@@ -833,7 +833,7 @@ impl App {
             self.to.desks = os::desks::watch(self.link.post(Msg::Desks));
         }
         // The second hand: a running timer, or a song that is being looked at.
-        let card = self.music_card();
+        let card = self.music_card() || matches!(self.panel(), Some(What::Quick(Quick::Main)));
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
@@ -939,7 +939,7 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.over()) {
                     self.timer_done();
                 }
-                let song = self.progress() || self.music_card();
+                let song = self.progress() || self.music_card() || matches!(self.panel(), Some(What::Quick(Quick::Main)));
                 self.dirty |= topic::TIMER | if song { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
@@ -3636,7 +3636,7 @@ impl App {
             self.take_keys();
             self.dirty = topic::ALL;
         }
-        if was.general != now.general || was.look != now.look || was.general.language != now.general.language || was.bar.round_icons != now.bar.round_icons {
+        if was.general != now.general || was.look != now.look || was.quick.background_layer != now.quick.background_layer || was.bar.round_icons != now.bar.round_icons {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);
             }

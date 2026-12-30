@@ -963,6 +963,11 @@ pub struct PillCfg {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct QuickCfg {
+    /// Target width, height, glyph, caption, gutter and corner radius in logical pixels.
+    /// All zeroes preserve the old three/four/five column preference.
+    pub dimensions: [u8; 6],
+    pub background_layer: bool,
+    pub labels: bool,
     /// Those that are shown, in their order.
     #[serde(deserialize_with = "known")]
     pub tiles: Vec<Tile>,
@@ -975,6 +980,15 @@ pub struct QuickCfg {
 }
 
 impl QuickCfg {
+    pub const SIZES: [[u8; 6]; 4] = [[84, 58, 18, 10, 7, 20], [105, 68, 21, 11, 10, 23], [142, 80, 25, 12, 12, 28], [219, 96, 30, 14, 14, 34]];
+    pub const LIMITS: [(u8, u8); 6] = [(64, 220), (54, 112), (14, 34), (10, 16), (4, 20), (8, 56)];
+    pub fn dimensions(&self, density: u8) -> [u8; 6] {
+        let mut values = if self.dimensions == [0; 6] { Self::SIZES[5 - density.clamp(3, 5) as usize] } else { self.dimensions };
+        for (v, (lo, hi)) in values.iter_mut().zip(Self::LIMITS) {
+            *v = (*v).clamp(lo, hi);
+        }
+        values
+    }
     pub fn toggle(&mut self, t: Tile) {
         if self.tiles.contains(&t) {
             self.tiles.retain(|x| *x != t);
@@ -1321,6 +1335,9 @@ impl Default for QuickCfg {
             percent: false,
             all_screens: false,
             chime: false,
+            dimensions: [0; 6],
+            background_layer: true,
+            labels: true,
         }
     }
 }
@@ -1549,6 +1566,9 @@ impl Config {
         }
         self.general.fps = self.general.fps.clamp(30, 120);
         self.general.density = self.general.density.clamp(3, 5);
+        if self.quick.dimensions != [0; 6] {
+            self.quick.dimensions = self.quick.dimensions(self.general.density);
+        }
         self.general.snap = self.general.snap.min(4);
         self.look.underlay = self.look.underlay.min(100);
         self.look.thickness = self.look.thickness.min(100);
@@ -1637,6 +1657,18 @@ mod tests {
         assert!(look.underlay > clear.underlay && look.blur > clear.blur);
         let custom = Config::parse("[look]\nunderlay = 120\nadaptive_backdrop = false\ntint = 0.45").look;
         assert_eq!((custom.underlay, custom.adaptive_backdrop, custom.tint), (100, false, 0.45));
+    }
+    #[test]
+    fn quick_sizes_survive_restart_and_old_density_settings() {
+        let mut cfg = Config::parse("[general]\ndensity=3");
+        assert_eq!(cfg.quick.dimensions(cfg.general.density), QuickCfg::SIZES[2]);
+        cfg.quick.labels = false;
+        cfg.quick.tiles.reverse();
+        for size in QuickCfg::SIZES {
+            cfg.quick.dimensions = size;
+            assert_eq!(Config::parse(&cfg.text().unwrap()).quick, cfg.quick);
+        }
+        assert_eq!(cfg.reset(&["quick.dimensions", "quick.labels"]).quick.dimensions, [0; 6]);
     }
     #[test]
     fn a_reset_touches_only_what_it_names() {
