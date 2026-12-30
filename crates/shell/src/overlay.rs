@@ -459,8 +459,10 @@ impl Overlay {
             thickness: 0.5 + st.cfg.look.thickness as f32 / 100.0,
             adaptive: if st.cfg.look.adaptive { 0.22 } else { 0.0 },
             chroma: st.cfg.look.chroma * self.scale,
-            blur: st.cfg.look.blur * self.scale,
-            tint: ((st.cfg.look.tint - 0.20) * 0.80 + if st.cfg.general.adaptive_light { (accent.r * 0.21 + accent.g * 0.72 + accent.b * 0.07 - 0.5) * 0.32 } else { 0.0 }).clamp(0.05, 0.85),
+            blur: (3.5 + 0.825 * st.cfg.look.blur) * self.scale,
+            underlay: st.cfg.look.underlay as f32 / 100.,
+            adaptive_backdrop: st.cfg.look.adaptive_backdrop,
+            tint: ((st.cfg.look.tint - 0.30) * 1.25 + if st.cfg.general.adaptive_light { (accent.r * 0.21 + accent.g * 0.72 + accent.b * 0.07 - 0.5) * 0.32 } else { 0.0 }).clamp(0., 0.90),
         };
         if matches!(self.style.backdrop, Backdrop::Live) && !st.saving() && st.contrast.is_none() {
             if self.liquid.is_none() {
@@ -468,6 +470,7 @@ impl Overlay {
             }
         } else {
             self.liquid = None;
+            crate::canvas::backdrop((self.m.x, self.m.y, self.m.w, self.m.h), None, self.liquid_dark, self.liquid_params);
             for (_, s) in &self.bar {
                 let _ = s.glass.clear_liquid();
             }
@@ -1556,6 +1559,7 @@ impl Overlay {
                 if now.saturating_duration_since(self.last_glass) >= self.glass_interval && eng.capture() {
                     self.last_glass = now;
                     let (dark, mut params) = (self.liquid_dark, self.liquid_params);
+                    crate::canvas::backdrop((self.m.x, self.m.y, self.m.w, self.m.h), Some(eng), dark, params);
                     if self.reflect {
                         let (x, y) = smooth_platform::util::cursor();
                         params.pointer = [(x - self.m.x) as f32, (y - self.m.y) as f32, 1., 0.];
@@ -1564,16 +1568,18 @@ impl Overlay {
                         let mut params = params;
                         match self.materials.get(island) {
                             Some(1) => {
-                                params.blur = 0.;
+                                params.blur = params.blur.min(6. * self.scale);
+                                params.underlay *= 0.77;
                                 params.tint = 0.05;
                                 params.chroma = 0.;
                             }
                             Some(2) => {
-                                params.blur = 16. * self.scale;
+                                params.blur = params.blur.max(16. * self.scale);
+                                params.underlay = params.underlay.max(0.84);
                                 params.tint = 0.4;
                             }
                             Some(3) => {
-                                params.chroma = 12. * self.scale;
+                                params.chroma = 6. * self.scale;
                                 params.edge_rim = 1.45;
                             }
                             _ => {}

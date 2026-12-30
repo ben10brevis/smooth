@@ -469,14 +469,21 @@ pub enum GlassPreset {
 impl GlassPreset {
     pub fn apply(self, look: &mut Look) {
         look.preset = self;
+        look.underlay = match self {
+            Self::Clear => 60,
+            Self::Frosted => 86,
+            Self::Prism => 73,
+            Self::Custom => look.underlay,
+            _ => 78,
+        };
         match self {
-            GlassPreset::Clear => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (14.0, 0.7, 0.0, 0.0, 0.30),
+            GlassPreset::Clear => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (14.0, 0.7, 0.0, 4.0, 0.30),
             GlassPreset::Crystal => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (40.0, 1.5, 4.0, 1.0, 0.35),
             GlassPreset::Tinted => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (18.0, 1.0, 1.0, 7.0, 0.79),
-            GlassPreset::Drop => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (33.0, 1.25, 2.0, 2.0, 0.365),
+            GlassPreset::Drop => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (33.0, 1.25, 2.0, 7.0, 0.365),
             GlassPreset::Slab => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (18.0, 0.90, 2.5, 8.0, 0.52),
             GlassPreset::Frosted => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (10.0, 0.75, 1.5, 16.0, 0.62),
-            GlassPreset::Prism => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (38.0, 1.45, 12.0, 2.0, 0.32),
+            GlassPreset::Prism => (look.refraction, look.edge_rim, look.chroma, look.blur, look.tint) = (38.0, 1.3, 6.0, 6.0, 0.32),
             GlassPreset::Custom => {}
         }
     }
@@ -501,6 +508,8 @@ pub struct Look {
     pub adaptive: bool,
     /// Backdrop blur radius in pixels (0 – 20).
     pub blur: f32,
+    pub underlay: u8,
+    pub adaptive_backdrop: bool,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
     /// How dark the shadows are, in per cent. At 0 there are none.
@@ -1184,6 +1193,17 @@ impl Default for General {
         }
     }
 }
+impl Look {
+    /// The compositor fallback has one tint brush, so combine both layers.
+    pub fn fallback_tint(&self) -> f32 {
+        if self.glass != Glass::Live {
+            return self.tint;
+        }
+        let base = (self.underlay as f32 / 100.).max(0.72);
+        base + (1. - base) * (self.tint - 0.3)
+    }
+}
+
 impl Default for Look {
     fn default() -> Self {
         Self {
@@ -1197,7 +1217,9 @@ impl Default for Look {
             elasticity: 50,
             rate: 100,
             adaptive: false,
-            blur: 2.0,
+            blur: 7.0,
+            underlay: 78,
+            adaptive_backdrop: true,
             tint: 0.365,
             shadows: 40.0,
             corners: 100.0,
@@ -1528,6 +1550,7 @@ impl Config {
         self.general.fps = self.general.fps.clamp(30, 120);
         self.general.density = self.general.density.clamp(3, 5);
         self.general.snap = self.general.snap.min(4);
+        self.look.underlay = self.look.underlay.min(100);
         self.look.thickness = self.look.thickness.min(100);
         self.look.elasticity = self.look.elasticity.min(100);
         self.look.rate = self.look.rate.clamp(50, 200);
@@ -1603,6 +1626,18 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn glass_backdrop_is_independent_of_legacy_material_settings() {
+        let mut look = Config::parse("[look]\nblur = 0.0\ntint = 0.30\n").look;
+        assert_eq!((look.blur, look.tint, look.underlay, look.adaptive_backdrop), (0., 0.3, 78, true));
+        GlassPreset::Clear.apply(&mut look);
+        assert!(look.blur > 0. && look.fallback_tint() >= 0.72);
+        let clear = look.clone();
+        GlassPreset::Frosted.apply(&mut look);
+        assert!(look.underlay > clear.underlay && look.blur > clear.blur);
+        let custom = Config::parse("[look]\nunderlay = 120\nadaptive_backdrop = false\ntint = 0.45").look;
+        assert_eq!((custom.underlay, custom.adaptive_backdrop, custom.tint), (100, false, 0.45));
+    }
     #[test]
     fn a_reset_touches_only_what_it_names() {
         let mut c = Config::default();

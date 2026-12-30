@@ -1025,8 +1025,12 @@ impl App {
                 self.st.size = Some(General::size_at(v));
                 self.dirty |= topic::VIEW;
             }
+            Slide::Underlay => self.set(|c| {
+                c.look.underlay = (100. * v).round() as u8;
+                c.look.preset = smooth_core::config::GlassPreset::Custom;
+            }),
             Slide::Tint => self.set(|c| {
-                c.look.tint = 0.3 + 0.65 * v;
+                c.look.tint = 0.3 + 0.65 * (1. - v);
                 c.look.preset = smooth_core::config::GlassPreset::Custom;
             }),
             Slide::Refraction => self.set(|c| {

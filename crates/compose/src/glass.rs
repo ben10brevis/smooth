@@ -392,7 +392,7 @@ impl Glass {
 
     /// Render the iOS-27 Liquid Water Glass shader for this shape using DXGI Desktop Duplication.
     /// Skips GPU readback when both the desktop frame and the glass shape are unchanged.
-    pub fn update_liquid(&self, engine: &LiquidEngine, dark: bool, params: GlassParams) -> Result<bool> {
+    pub fn update_liquid(&self, engine: &LiquidEngine, dark: bool, mut params: GlassParams) -> Result<bool> {
         if !self.visible() || self.bare.get() {
             if self.liquid.visual.IsVisible().unwrap_or(false) {
                 self.clear_liquid()?;
@@ -404,6 +404,15 @@ impl Glass {
         let h = s.rect.h.round().max(0.0) as u32;
         if w < 2 || h < 2 {
             return Ok(false);
+        }
+        // Beyond three reflection radii the highlight is below one 8-bit step.
+        // Ignore distant pointer motion in the cached frame key.
+        if params.pointer[2] > 0. {
+            let dx = (params.pointer[0] - s.rect.x).clamp(0., w as f32) + s.rect.x - params.pointer[0];
+            let dy = (params.pointer[1] - s.rect.y).clamp(0., h as f32) + s.rect.y - params.pointer[1];
+            if dx * dx + dy * dy > 9. * 12500. {
+                params.pointer = [0.; 4];
+            }
         }
         let key = (engine.frame_seq(), s.rect.x.round() as i32, s.rect.y.round() as i32, w, h, (s.radius * 4.0).round() as i32, dark, params);
         if self.liquid.visual.IsVisible().unwrap_or(false) && *self.last_liquid.borrow() == Some(key) {

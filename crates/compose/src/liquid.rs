@@ -18,7 +18,8 @@ cbuffer Params : register(b0) {
     float4 uRect;    // xy = origin in desktop capture (px), zw = glass size (px)
     float4 uScreen;  // xy = capture texture size (px), z = cornerRadius (px), w = dark (1.0 = dark, 0.0 = light)
     float4 uGlass;   // x = refraction (px), y = chromaticSplit (px), z = blur (px), w = rimStrength
-    float4 uTint;    // opacity, bevel width, adaptive mix
+    float4 uTint;    // material density, bevel width, accent mix, underlay opacity
+    float4 uBackdrop; // local brightness adaptation
     float4 uAccent;
     float4 uPointer;
 };
@@ -87,7 +88,7 @@ float3 MacGlassFill(float3 c, float dark) {
 
 float3 SampleBlur(float2 uv, float radiusPx, float2 invScreen) {
     if (radiusPx < 0.5) return gDesktop.SampleLevel(gLinear, saturate(uv), 0).rgb;
-    // 36-tap Golden-Angle Vogel-disk bokeh blur for creamy, artifact-free frosted glass.
+    // Equal-area disk samples weighted by a Gaussian, truncated at 2.4 sigma.
     static const float GOLDEN_ANGLE = 2.39996323;
     float spread = radiusPx * 2.1;
     float3 acc = gDesktop.SampleLevel(gLinear, saturate(uv), 0).rgb;
@@ -97,7 +98,7 @@ float3 SampleBlur(float2 uv, float radiusPx, float2 invScreen) {
         float r = sqrt(t);
         float ang = float(k) * GOLDEN_ANGLE;
         float2 dir = float2(cos(ang), sin(ang));
-        float w = exp(-1.8 * t);
+        float w = exp(-2.88 * t);
         float2 o = dir * (r * spread) * invScreen;
         acc += gDesktop.SampleLevel(gLinear, saturate(uv + o), 0).rgb * w;
         wsum += w;
@@ -130,18 +131,31 @@ float4 PSMain(VSOut i) : SV_Target {
     float2 off = nrm * (uGlass.x * lens) * invScreen;
     float2 ca  = nrm * (uGlass.y * 0.45 * lens) * invScreen;
 
-    float cr = SampleBlur(baseUv + off + ca, uGlass.z, invScreen).r;
-    float cg = SampleBlur(baseUv + off,      uGlass.z, invScreen).g;
-    float cb = SampleBlur(baseUv + off - ca, uGlass.z, invScreen).b;
-    float3 refr = float3(cr, cg, cb);
+    // Reuse the same Gaussian sample across channels away from the bevel.
+    float3 refr = SampleBlur(baseUv + off, uGlass.z, invScreen);
+    [branch] if (uGlass.y * lens > 0.18) {
+        refr.r = SampleBlur(baseUv + off + ca, uGlass.z, invScreen).r;
+        refr.b = SampleBlur(baseUv + off - ca, uGlass.z, invScreen).b;
+    }
 
-    // macOS 27 (BubuOS MIT) real-Mac KitFill + KitInner optical glass stack
-    float3 kit = MacGlassFill(refr, uScreen.w);
-    float tintA = saturate(uTint.x);
-    kit = lerp(kit, lerp(refr, uAccent.rgb, 0.55), uTint.z);
-    float3 glass = lerp(refr, kit, clamp(tintA + 0.45, 0.55, 1.0));
+    // In either theme, measure the amount of light competing with the ink.
+    float dark = uScreen.w;
+    float risk = lerp(1.0 - Lum(refr), Lum(refr), dark);
+    float3 base = lerp(float3(0.94,0.96,1.0), float3(0.035,0.056,0.105), dark);
+    base = lerp(base, uAccent.rgb, uTint.z * 0.36);
+    float density = saturate(uTint.w);
+    density += (1.0 - density) * uBackdrop.x * smoothstep(0.14,0.96,risk) * 0.36;
+    float3 underlay = lerp(refr, base, density);
+    float3 glass = lerp(underlay, MacGlassFill(base, dark), uTint.x);
+    // Constrain the brightest channel, including saturated application colours.
+    // Preserve hue by scaling all channels together. Leave the rim luminous.
+    float3 inkRisk = lerp(1.0 - glass, glass, dark);
+    float peak = max(inkRisk.r,max(inkRisk.g,inkRisk.b));
+    float ceiling = lerp(0.28,0.31,dark) + 0.12 * lens;
+    inkRisk *= min(1.0, ceiling / max(peak,0.001));
+    glass = lerp(1.0 - inkRisk,inkRisk,dark);
 
-    float day = 1.0 - uScreen.w;
+    float day = 1.0 - dark;
     float kitInner =
         0.086 * (Inner(p, halfSize, r, float2(0.0, -16.0), -16.0, 16.0) + Inner(p, halfSize, r, float2(0.0, 16.0), -16.0, 16.0))
         + lerp(0.502, 0.86, day) * (Inner(p, halfSize, r, float2(0.0, -2.5), -2.5, 1.5) + Inner(p, halfSize, r, float2(0.0, 2.5), -2.5, 1.5));
@@ -150,8 +164,11 @@ float4 PSMain(VSOut i) : SV_Target {
     float spec = exp(-abs(edgeDist - 1.1) * 1.15) * (0.08 + 0.24 * pow(diagTop, 2.0) + 0.10 * pow(diagBot, 2.0));
     float hairline = smoothstep(-1.5, -0.1, sd) * 0.22;
     float2 delta = uRect.xy + i.uv * size - uPointer.xy;
-    spec += uPointer.z * 0.48 * exp(-dot(delta, delta) / 12500.0) * exp(-edgeDist * 0.26);
-    glass += (kitInner * 0.65 + spec + hairline) * uGlass.w;
+    spec += uPointer.z * 0.23 * exp(-dot(delta, delta) / 12500.0) * exp(-edgeDist * 0.26);
+    // A restrained cool spectral reflection follows the bevel, even over a plain desktop.
+    float3 sheen = lerp(float3(0.12,0.58,1.0),float3(0.65,0.28,1.0),diagBot);
+    glass += sheen * saturate(uGlass.y / 6.0) * lens * (0.025 + 0.075 * dark) * uGlass.w;
+    glass += (kitInner * 0.39 + spec + hairline * 0.65) * uGlass.w;
 
     glass = saturate(glass);
     return float4(glass * aa, aa);
@@ -169,11 +186,13 @@ pub struct GlassParams {
     pub pointer: [f32; 4],
     pub accent: [f32; 4],
     pub tint: f32,
+    pub underlay: f32,
+    pub adaptive_backdrop: bool,
 }
 
 impl Default for GlassParams {
     fn default() -> Self {
-        Self { refraction: 33.0, edge_rim: 1.25, chroma: 2.0, blur: 2.0, thickness: 1.0, adaptive: 0.0, pointer: [0.; 4], accent: [0.; 4], tint: 0.132 }
+        Self { refraction: 33.0, edge_rim: 1.25, chroma: 2.0, blur: 7.0, underlay: 0.78, adaptive_backdrop: true, thickness: 1.0, adaptive: 0.0, pointer: [0.; 4], accent: [0.; 4], tint: 0.132 }
     }
 }
 
@@ -184,6 +203,7 @@ struct ShaderParams {
     screen: [f32; 4],
     glass: [f32; 4],
     tint: [f32; 4],
+    backdrop: [f32; 4],
     accent: [f32; 4],
     pointer: [f32; 4],
 }
@@ -200,7 +220,7 @@ pub struct LiquidEngine {
     device: ID3D11Device,
     ctx: ID3D11DeviceContext,
     dupl: RefCell<Option<IDXGIOutputDuplication>>,
-    output: IDXGIOutput1,
+    output: Option<IDXGIOutput1>,
     desktop_tex: RefCell<Option<(ID3D11Texture2D, ID3D11ShaderResourceView, u32, u32)>>,
     frame_seq: Cell<u64>,
     vs: ID3D11VertexShader,
@@ -251,6 +271,12 @@ impl LiquidEngine {
             let ctx = ctx?;
             let dupl = output.DuplicateOutput(&device).ok()?;
 
+            Self::pipeline(device, ctx, Some(output), Some(dupl), (mon_rect.left, mon_rect.top))
+        }
+    }
+
+    fn pipeline(device: ID3D11Device, ctx: ID3D11DeviceContext, output: Option<IDXGIOutput1>, dupl: Option<IDXGIOutputDuplication>, monitor_origin: (i32, i32)) -> Option<Self> {
+        unsafe {
             let (vs_bytes, ps_bytes) = compiled_shaders()?;
             let mut vs = None;
             device.CreateVertexShader(vs_bytes, None, Some(&mut vs)).ok()?;
@@ -282,7 +308,7 @@ impl LiquidEngine {
             Some(Self {
                 device,
                 ctx,
-                dupl: RefCell::new(Some(dupl)),
+                dupl: RefCell::new(dupl),
                 output,
                 desktop_tex: RefCell::new(None),
                 frame_seq: Cell::new(0),
@@ -292,7 +318,7 @@ impl LiquidEngine {
                 sampler: sampler?,
                 target: RefCell::new(None),
                 scratch: RefCell::new(Vec::new()),
-                monitor_origin: (mon_rect.left, mon_rect.top),
+                monitor_origin,
             })
         }
     }
@@ -306,7 +332,7 @@ impl LiquidEngine {
         unsafe {
             let mut dupl_slot = self.dupl.borrow_mut();
             if dupl_slot.is_none() {
-                *dupl_slot = self.output.DuplicateOutput(&self.device).ok();
+                *dupl_slot = self.output.as_ref().and_then(|output| output.DuplicateOutput(&self.device).ok());
             }
             let Some(dupl) = dupl_slot.as_ref() else {
                 return false;
@@ -319,6 +345,11 @@ impl LiquidEngine {
                         let mut desc = D3D11_TEXTURE2D_DESC::default();
                         tex.GetDesc(&mut desc);
                         let mut slot = self.desktop_tex.borrow_mut();
+                        // Pointer-only DXGI frames have no changed desktop pixels.
+                        if info.LastPresentTime == 0 && slot.is_some() {
+                            let _ = dupl.ReleaseFrame();
+                            return true;
+                        }
                         let need_new = slot.as_ref().is_none_or(|(_, _, w, h)| *w != desc.Width || *h != desc.Height);
                         if need_new {
                             let copy_desc = D3D11_TEXTURE2D_DESC { BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32, Usage: D3D11_USAGE_DEFAULT, CPUAccessFlags: 0, MiscFlags: 0, ..desc };
@@ -408,7 +439,8 @@ impl LiquidEngine {
                 glass: [p.refraction, p.chroma, p.blur, p.edge_rim],
                 accent: p.accent,
                 pointer: p.pointer,
-                tint: [p.tint, p.thickness, p.adaptive, 0.0],
+                tint: [p.tint, p.thickness, p.adaptive, p.underlay],
+                backdrop: [if p.adaptive_backdrop { 1. } else { 0. }, 0., 0., 0.],
             };
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             self.ctx.Map(&self.cbuf, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).ok()?;
@@ -443,6 +475,55 @@ impl LiquidEngine {
             Some(consume(&out))
         }
     }
+}
+
+#[test]
+fn backdrop_preserves_contrast_on_light_dark_and_striped_desktops() {
+    // WARP runs the real shader without requiring access to an interactive desktop.
+    unsafe {
+        let (mut dev, mut ctx) = (None, None);
+        D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut dev), None, Some(&mut ctx)).unwrap();
+        let engine = LiquidEngine::pipeline(dev.unwrap(), ctx.unwrap(), None, None, (0, 0)).unwrap();
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: 96,
+            Height: 96,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+            ..Default::default()
+        };
+        for pattern in 0..3 {
+            let data: Vec<u32> = (0..96 * 96).map(|i| if pattern == 0 || (pattern == 2 && i % 4 < 2) { 0xff000000 } else { 0xffffffff }).collect();
+            let init = D3D11_SUBRESOURCE_DATA { pSysMem: data.as_ptr().cast(), SysMemPitch: 384, SysMemSlicePitch: 0 };
+            let mut tex = None;
+            engine.device.CreateTexture2D(&desc, Some(&init), Some(&mut tex)).unwrap();
+            let tex = tex.unwrap();
+            let mut srv = None;
+            engine.device.CreateShaderResourceView(&tex, None, Some(&mut srv)).unwrap();
+            *engine.desktop_tex.borrow_mut() = Some((tex, srv.unwrap(), 96, 96));
+            for dark in [true, false] {
+                for (underlay, blur) in [(0., 3.5), (0.6, 6.), (0.78, 9.), (0.86, 16.)] {
+                    let params = GlassParams { underlay, blur, tint: 0., ..Default::default() };
+                    engine
+                        .render_rect_with((0., 0.), (96, 96), 16., dark, params, |pixels| {
+                            for pixel in pixels[48 * 384 + 32 * 4..48 * 384 + 64 * 4].as_chunks::<4>().0 {
+                                assert_eq!(pixel[3], 255);
+                                assert!(pixel[..3].iter().all(|&v| if dark { v <= 85 } else { v >= 180 }), "{pixel:?}");
+                            }
+                        })
+                        .unwrap();
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn layered_material_compiles_for_d3d11() {
+    assert_eq!(std::mem::size_of::<ShaderParams>(), 7 * 16);
+    assert!(compiled_shaders().is_some());
 }
 
 fn compiled_shaders() -> Option<&'static (Vec<u8>, Vec<u8>)> {

@@ -193,6 +193,7 @@ pub enum Slide {
     Brightness(isize),
     App(String),
     Seek,
+    Underlay,
     Tint,
     Refraction,
     EdgeRim,
@@ -850,7 +851,7 @@ impl State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
         State {
-            pal: Palette::new(true, accent, cfg.look.tint),
+            pal: Palette::new(true, accent, cfg.look.fallback_tint()),
             cfg,
             look,
             contrast: None,
@@ -1006,7 +1007,7 @@ impl State {
             return;
         }
         let look = &self.cfg.look;
-        self.pal = Palette::new(dark, accent, look.tint);
+        self.pal = Palette::new(dark, accent, look.fallback_tint());
         let line = match look.border {
             Border::Normal => return,
             Border::Clear if dark => Color::WHITE.alpha(0.45),

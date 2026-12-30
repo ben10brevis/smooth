@@ -359,6 +359,8 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "look.edge_rim",
             "look.chroma",
             "look.blur",
+            "look.underlay",
+            "look.adaptive_backdrop",
             "look.tint",
             "look.shadows",
             "look.corners",
@@ -612,18 +614,16 @@ fn look(l: &mut List) {
         } else {
             l.note(tr("Transparency effects are switched off in Windows, so the glass is solid."));
         }
-        if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
-            let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
-            l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
-        }
+        let transparency = ((0.95 - cfg.look.tint) / 0.65).clamp(0., 1.);
+        l.amount("Glass transparency", &percent(100. * transparency), transparency, Slide::Tint);
         if cfg.look.glass == Glass::Live && st.look.transparency {
             let preset_opt = |label: &'static str, p: smooth_core::config::GlassPreset| -> Pick<'static> { (tr(label), cfg.look.preset == p, Rc::new(move |c| p.apply(&mut c.look))) };
             l.pick(
                 tr("Liquid glass"),
                 tr("Refraction and edge preset"),
                 &[
-                    preset_opt("Water Drop", smooth_core::config::GlassPreset::Drop),
-                    preset_opt("Slab", smooth_core::config::GlassPreset::Slab),
+                    preset_opt("Default", smooth_core::config::GlassPreset::Drop),
+                    preset_opt("Clear", smooth_core::config::GlassPreset::Clear),
                     preset_opt("Frosted", smooth_core::config::GlassPreset::Frosted),
                     preset_opt("Prism", smooth_core::config::GlassPreset::Prism),
                 ],
@@ -632,11 +632,14 @@ fn look(l: &mut List) {
                 tr("Material"),
                 "",
                 &[
-                    preset_opt("Clear", smooth_core::config::GlassPreset::Clear),
+                    preset_opt("Slab", smooth_core::config::GlassPreset::Slab),
                     preset_opt("Crystal", smooth_core::config::GlassPreset::Crystal),
                     preset_opt("Tinted", smooth_core::config::GlassPreset::Tinted),
                 ],
             );
+            l.amount("Backdrop blur", &percent(cfg.look.blur * 5.), cfg.look.blur / 20., Slide::Blur);
+            l.amount("Underlay opacity", &percent(cfg.look.underlay as f32), cfg.look.underlay as f32 / 100., Slide::Underlay);
+            l.toggle("Adaptive background tint", "Adjust to the brightness behind each surface", cfg.look.adaptive_backdrop, |c| c.look.adaptive_backdrop ^= true);
             if let Some(q) = l.row(tr("Live preview"), "", 245.0) {
                 let c = l.ui.c;
                 let preview = rect(q.right() - 228., q.cy() - 18., 228., 36.);
@@ -648,13 +651,12 @@ fn look(l: &mut List) {
                 l.ui.p.ring(preview.right() - 24., preview.cy(), 9., 2., 0.72, c.accent, c.track);
             }
             l.amount(tr("Thickness"), &percent(cfg.look.thickness as f32), cfg.look.thickness as f32 / 100.0, Slide::Thickness);
-            l.toggle(tr("Adaptive tint"), tr("Follow the foreground app or wallpaper"), cfg.look.adaptive, |c| c.look.adaptive ^= true);
+            l.toggle("Accent tint", tr("Follow the foreground app or wallpaper"), cfg.look.adaptive, |c| c.look.adaptive ^= true);
             l.amount(tr("Refraction"), &format!("{:.0}", cfg.look.refraction), cfg.look.refraction / 45.0, Slide::Refraction);
-            l.amount(tr("Edge rim"), &format!("{:.2}", cfg.look.edge_rim), cfg.look.edge_rim / 1.6, Slide::EdgeRim);
+            l.amount("Edge highlights", &format!("{:.2}", cfg.look.edge_rim), cfg.look.edge_rim / 1.6, Slide::EdgeRim);
             l.amount(tr("Color split"), &format!("{:.1}", cfg.look.chroma), cfg.look.chroma / 14.0, Slide::Chroma);
-            l.amount(tr("Blur"), &format!("{:.0}", cfg.look.blur), cfg.look.blur / 20.0, Slide::Blur);
         }
-        l.amount(tr("Shadows"), &percent(cfg.look.shadows), cfg.look.shadows / 100.0, Slide::Shadows);
+        l.amount("Shadow depth", &percent(cfg.look.shadows), cfg.look.shadows / 100.0, Slide::Shadows);
     }
     l.amount(tr("Round corners"), &percent(cfg.look.corners), cfg.look.corners / 100.0, Slide::Corners);
     if own {

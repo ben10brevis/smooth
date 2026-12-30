@@ -3,7 +3,11 @@ use crate::{
     jobs::{Link, Msg},
     state::State,
 };
-use std::cell::RefCell;
+use smooth_compose::liquid::{GlassParams, LiquidEngine};
+use std::{
+    cell::RefCell,
+    time::{Duration, Instant},
+};
 use windows::{
     core::*,
     Win32::{
@@ -18,6 +22,9 @@ struct Card {
     window: HWND,
     title: &'static str,
     value: String,
+    dark: bool,
+    pixels: Vec<u8>,
+    last: Option<(Instant, u64, i32, i32, GlassParams)>,
     link: Link,
 }
 const TITLES: [&str; 8] = ["Today", "Weather", "Performance", "Network", "Battery", "Sticky notes", "Music", "GitHub"];
@@ -40,13 +47,23 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 let dc = BeginPaint(h, &mut ps);
                 let mut area = RECT::default();
                 let _ = GetClientRect(h, &mut area);
-                let brush = CreateSolidBrush(COLORREF(0x32241f));
-                FillRect(dc, &area, brush);
-                let _ = DeleteObject(brush.into());
+
                 let _ = SetBkMode(dc, TRANSPARENT);
                 CARDS.with(|v| {
                     if let Some(c) = v.borrow().iter().find(|c| c.window == h) {
-                        for (text, y, size, color) in [(c.title, 13, 15, 0xffcf97), (c.value.as_str(), 39, 17, 0xfcf8f6)] {
+                        if c.pixels.is_empty() {
+                            let brush = CreateSolidBrush(COLORREF(if c.dark { 0x32241f } else { 0xfff6ef }));
+                            FillRect(dc, &area, brush);
+                            let _ = DeleteObject(brush.into());
+                        } else {
+                            let info = BITMAPINFO {
+                                bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: 280, biHeight: -104, biPlanes: 1, biBitCount: 32, ..Default::default() },
+                                ..Default::default()
+                            };
+                            StretchDIBits(dc, 0, 0, area.right, area.bottom, 0, 0, 280, 104, Some(c.pixels.as_ptr().cast()), &info, DIB_RGB_COLORS, SRCCOPY);
+                        }
+                        let (heading, body) = if c.dark { (0xffdfc2, 0xfcf8f6) } else { (0x6b3718, 0x1a1616) };
+                        for (text, y, size, color) in [(c.title, 13, 15, heading), (c.value.as_str(), 39, 17, body)] {
                             let font = CreateFontW(-size, 0, 0, 0, 500, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI"));
                             let old = SelectObject(dc, font.into());
                             SetTextColor(dc, COLORREF(color));
@@ -93,16 +110,62 @@ pub fn toggle(link: &Link) -> bool {
         for (i, title) in TITLES.into_iter().enumerate() {
             let (x, y) =
                 pos.get(i).copied().filter(|&(x, y)| !MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONULL).0.is_null()).unwrap_or((32 + 292 * (i as i32 / rows), 64 + 116 * (i as i32 % rows)));
-            let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE, class, w!("Smooth Canvas"), WS_POPUP, x, y, 280, 104, None, None, Some(module.into()), None) else {
+            let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class, w!("Smooth Canvas"), WS_POPUP, x, y, 280, 104, None, None, Some(module.into()), None) else {
                 continue;
             };
-            let _ = SetLayeredWindowAttributes(h, COLORREF(0), 235, LWA_ALPHA);
+            let _ = SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE);
             SetWindowRgn(h, Some(CreateRoundRectRgn(0, 0, 281, 105, 36, 36)), true);
-            CARDS.with(|v| v.borrow_mut().push(Card { window: h, title, value: String::new(), link: link.clone() }));
+            CARDS.with(|v| v.borrow_mut().push(Card { window: h, title, value: String::new(), dark: true, pixels: Vec::new(), last: None, link: link.clone() }));
             let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
         }
     }
     CARDS.with(|v| !v.borrow().is_empty())
+}
+/// Share the monitor capture. Never capture per widget or change the opacity of GDI text.
+pub fn backdrop(bounds: (i32, i32, i32, i32), engine: Option<&LiquidEngine>, dark: bool, params: GlassParams) {
+    let (mx, my, w, h) = bounds;
+    CARDS.with(|cards| {
+        for card in cards.borrow_mut().iter_mut() {
+            let mut r = RECT::default();
+            if unsafe { GetWindowRect(card.window, &mut r) }.is_err() {
+                continue;
+            }
+            let (x, y) = (r.left - mx, r.top - my);
+            if !(0..w).contains(&(x + 140)) || !(0..h).contains(&(y + 52)) {
+                continue;
+            }
+            let changed = card.dark != dark;
+            card.dark = dark;
+            if let Some(eng) = engine {
+                let seq = eng.frame_seq();
+                let now = Instant::now();
+                if !changed && card.last.is_some_and(|(then, frame, left, top, p)| (left, top, p) == (x, y, params) && (seq == frame || now.duration_since(then) < Duration::from_millis(250))) {
+                    continue;
+                }
+                if eng
+                    .render_rect_with((x as f32, y as f32), (280, 104), 18., dark, params, |pixels| {
+                        card.pixels.clear();
+                        card.pixels.extend_from_slice(pixels);
+                    })
+                    .is_some()
+                {
+                    card.last = Some((now, seq, x, y, params));
+                } else {
+                    card.last = None;
+                    card.pixels.clear();
+                }
+            } else {
+                if !changed && card.pixels.is_empty() {
+                    continue;
+                }
+                card.last = None;
+                card.pixels.clear();
+            }
+            unsafe {
+                let _ = InvalidateRect(Some(card.window), None, false);
+            }
+        }
+    });
 }
 fn process_cpu() -> f64 {
     use std::time::Instant;
