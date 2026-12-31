@@ -3,6 +3,25 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.4
+
+### Glass Studio
+- Choose Ice, Smoke, Pearl, Midnight, Aurora or Obsidian for Live glass. Keep Original to use your previous look.
+- Set a material for each display, schedule day and night finishes, or tune blur, tint, borders, shadows and corners for an individual panel.
+- Join nearby taskbar islands, add a ripple on click, or try a staggered entrance for Quick Settings. Adjust spring motion, text size, weight and spacing.
+- Save or load Current.smooththeme from the theme folder. Rename a saved theme before exporting another. Put PNG or ICO files named after your apps in the Icons folder to apply a local icon pack.
+
+### Desktop tools
+- Open Start folders from the taskbar, show activity rings and control windows or mute apps from previews.
+- Choose which Canvas widgets to show and set each size independently.
+- Remember window positions when reconnecting displays during a session. Right-click a taskbar app to assign a saved Smooth Space. Automatic focus moves open windows. Gaming and Study also silence ordinary alerts while the app is active.
+- Check Smooth’s memory, CPU and redraw rate. Optional cleanup releases unused previews under memory pressure.
+
+### Notifications and search
+- Rotate live activities, stack related notifications, prioritize selected apps and snooze messages for 5, 15, 30 or 60 minutes.
+- With the privacy shield enabled, Smooth closes personal panels when it detects screen sharing.
+- Try “3 mi to km” or “clip link” in Start. Clipboard search excludes saved login codes. Preview the first 4 KB of supported text files from search results.
+
 ## 0.7.3
 
 ### Control Center

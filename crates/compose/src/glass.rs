@@ -116,6 +116,7 @@ pub struct Glass {
     visible: Cell<bool>,
     pressed: Cell<bool>,
     bare: Cell<bool>,
+    shadow_level: Cell<f32>,
     lifted: Cell<(f32, f32)>,
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
@@ -203,6 +204,7 @@ impl Glass {
             visible: Cell::new(false),
             pressed: Cell::new(false),
             bare: Cell::new(false),
+            shadow_level: Cell::new(1.),
             lifted: Cell::new((0.0, 0.0)),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
@@ -444,12 +446,19 @@ impl Glass {
         let _ = self.rim.SetIsVisible(true);
         self.tint.SetOpacity(1.0)
     }
-    /// Only what is in it can be seen, because it lies on glass that is there for several.
+    pub fn shadow_depth(&self, level: f32) -> Result<()> {
+        self.shadow_level.set(level.clamp(0., 1.));
+        if !self.bare.get() {
+            self.shadow.SetOpacity(level.clamp(0., 1.))?;
+        }
+        Ok(())
+    }
     pub fn bare(&self, on: bool, time: Duration) -> Result<()> {
         if self.bare.replace(on) == on {
             return Ok(());
         }
-        let parts: [Visual; 4] = [self.shadow.cast()?, self.backdrop.cast()?, self.tint.cast()?, self.rim.cast()?];
+        fade(&self.shadow, None, if on { 0. } else { self.shadow_level.get() }, time, Duration::ZERO)?;
+        let parts: [Visual; 3] = [self.backdrop.cast()?, self.tint.cast()?, self.rim.cast()?];
         parts.iter().try_for_each(|v| fade(v, None, if on { 0.0 } else { 1.0 }, time, Duration::ZERO))
     }
     /// It ends where windows begin, so it throws no shadow on them.
@@ -509,19 +518,30 @@ impl Glass {
         go(&self.root, h!("Scale.Y"), Some(start_scale.1), 1.0, spring, Duration::ZERO)
     }
     /// Live pointer-drag offset & opacity for swipe gestures.
-    pub fn drag_offset(&self, dx: f32, dy: f32, opacity: f32) -> Result<()> {
+    pub fn drag_offset(&self, dx: f32, dy: f32, opacity: f32, stretch: bool) -> Result<()> {
+        if stretch {
+            let amount = (dx.abs() / 5000.).min(0.04);
+            put(&self.root, h!("Scale.X"), 1. + amount)?;
+            put(&self.root, h!("Scale.Y"), 1. - amount * 0.5)?;
+        }
         put(&self.root, h!("Offset.X"), dx)?;
         put(&self.root, h!("Offset.Y"), dy)?;
         self.root.SetOpacity(opacity)
     }
     /// Spring back to rest after an incomplete swipe.
     pub fn swipe_back(&self, spring: Option<Spring>) -> Result<()> {
+        for side in SIDES {
+            go(&self.root, side, None, 1., spring, Duration::ZERO)?;
+        }
         go(&self.root, h!("Offset.X"), None, 0.0, spring, Duration::ZERO)?;
         go(&self.root, h!("Offset.Y"), None, 0.0, spring, Duration::ZERO)?;
         fade(&self.root, None, 1.0, Duration::from_millis(160), Duration::ZERO)
     }
     /// Slide away and fade out on swipe dismiss / swipe open.
     pub fn swipe_away(&self, dx: f32, dy: f32, time: Duration) -> Result<()> {
+        for side in SIDES {
+            put(&self.root, side, 1.)?;
+        }
         if time.is_zero() || !self.visible() {
             return self.hide();
         }

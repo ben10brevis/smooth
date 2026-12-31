@@ -125,13 +125,14 @@ pub fn topics(w: &What) -> u32 {
         What::Switcher => VIEW | ICONS | EDIT,
         What::Quick(_) => MEDIA | SOUND | NET | POWER | PRIVACY | TRAY | ICONS | VIEW | EDIT | TIMER,
         What::Weather => WEATHER | VIEW,
-        What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
+        What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA | SOUND,
         What::Carried(_) => APPS | ICONS,
         What::Menu(Menu::Keyboard) => VIEW | KEYBOARD,
         What::Menu(Menu::Desktops) => VIEW | APPS,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
         What::Note => NOTES | ICONS,
+        What::Settings(Page::Desktop) => VIEW | EDIT | ICONS | UPDATE | PLAYERS | STATS,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE | PLAYERS,
     }
 }
@@ -258,7 +259,7 @@ pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
         What::Widget(_) | What::Weather | What::Calendar | What::Windows(_) | What::Note => 24.0,
         _ => 28.0,
     };
-    round * st.cfg.look.corners / 100.0
+    (round * st.cfg.look.corners / 100.0 * st.cfg.look.studio.panels.get(crate::flow::target(what)).map_or(1., |f| f.radius.min(100) as f32 / 50.)).min(w.min(h) * 0.5)
 }
 
 pub fn draw(ui: &mut Ui, w: &What) {

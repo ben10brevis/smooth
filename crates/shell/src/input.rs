@@ -442,6 +442,15 @@ impl App {
             self.st.live.hover = chip;
             self.dirty |= topic::PILL;
         }
+        if self.st.cfg.look.studio.magnet && self.st.moves() {
+            if let (Some((_, slot, Some(place))), Some((x, y))) = (hit, at) {
+                if let Some((_, r)) = self.screens[n].spot(slot, place) {
+                    let pull = |d: f32| (d * 0.1).clamp(-2., 2.).round();
+                    let shift = (pull(x - r.cx()), pull(y - r.cy()));
+                    let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover_at(cx, Some(place), shift));
+                }
+            }
+        }
         if hit == self.hover {
             if let (true, Some(at)) = (over_apps, at) {
                 self.screens[n].lens_to(at);
@@ -463,7 +472,9 @@ impl App {
             }
         }
         if let Some((_, slot, place)) = hit {
-            let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
+            if place.is_none() || !self.st.cfg.look.studio.magnet || !self.st.moves() {
+                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
+            }
             if let (Slot::Bar(i), true) = (slot, was.is_none_or(|w| (w.0, w.1) != (win, slot))) {
                 self.screens[n].lift(i, true, self.motion);
             }
@@ -1025,6 +1036,21 @@ impl App {
                 self.st.size = Some(General::size_at(v));
                 self.dirty |= topic::VIEW;
             }
+            Slide::Tune(key, min, max) => self.set(|c| {
+                c.look.studio.tune.insert(key.to_string(), *min + ((*max - *min) as f32 * v).round() as u8);
+            }),
+            Slide::Finish(key, i) => self.set(|c| {
+                let f = c.look.studio.panels.entry(key.clone()).or_default();
+                let x = (v * 100.).round() as u8;
+                match i {
+                    0 => f.blur = x,
+                    1 => f.opacity = x,
+                    2 => f.edge = x,
+                    3 => f.shadow = x,
+                    4 => f.radius = x,
+                    _ => f.density = x,
+                }
+            }),
             Slide::ButtonDimension(i) => self.set(|c| {
                 let mut values = c.quick.dimensions(c.general.density);
                 let (min, max) = smooth_core::config::QuickCfg::LIMITS[*i];
@@ -1531,6 +1557,7 @@ impl App {
     pub fn edited(&mut self, f: Field) {
         match f {
             Field::Search => {
+                self.st.live.preview = None;
                 (self.st.results, self.st.selected) = (crate::search::results(&self.st, self.st.draft(f)), 0);
                 self.later(Tick::Files, 120);
                 self.dirty |= topic::SEARCH;

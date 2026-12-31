@@ -143,7 +143,13 @@ float4 PSMain(VSOut i) : SV_Target {
     float risk = lerp(1.0 - Lum(refr), Lum(refr), dark);
     float3 base = lerp(float3(0.94,0.96,1.0), float3(0.035,0.056,0.105), dark);
     base = lerp(base, uAccent.rgb, uTint.z * 0.36);
-    float density = saturate(uTint.w);
+    float m=uBackdrop.y;
+    if(m>0.5){
+        float3 hue=m<1.5?float3(.20,.65,.96):m<2.5?float3(.32,.32,.38):m<3.5?float3(.96,.76,.68):m<4.5?float3(.11,.20,.63):m<5.5?lerp(float3(.08,.76,.72),float3(.64,.26,.98),saturate(baseUv.x+baseUv.y*.4)):float3(.025,.025,.04);
+        base=lerp(base,hue,.18);
+        if(m>5.5) base*=lerp(.95,.52,dark);
+    }
+    float density = saturate(uTint.w + (m==2 || m==6 ? .08 : 0));
     density += (1.0 - density) * uBackdrop.x * smoothstep(0.14,0.96,risk) * 0.36;
     float3 underlay = lerp(refr, base, density);
     float3 glass = lerp(underlay, MacGlassFill(base, dark), uTint.x);
@@ -168,7 +174,7 @@ float4 PSMain(VSOut i) : SV_Target {
     // A restrained cool spectral reflection follows the bevel, even over a plain desktop.
     float3 sheen = lerp(float3(0.12,0.58,1.0),float3(0.65,0.28,1.0),diagBot);
     glass += sheen * saturate(uGlass.y / 6.0) * lens * (0.025 + 0.075 * dark) * uGlass.w;
-    glass += (kitInner * 0.39 + spec + hairline * 0.65) * uGlass.w;
+    hairline*=1.+uBackdrop.z*(risk-.35);glass*=1.-uBackdrop.w*.085*smoothstep(-14.,-2.,sd);glass += (kitInner * 0.39 + spec + hairline * 0.65) * uGlass.w;
 
     glass = saturate(glass);
     return float4(glass * aa, aa);
@@ -187,12 +193,30 @@ pub struct GlassParams {
     pub accent: [f32; 4],
     pub tint: f32,
     pub underlay: f32,
+    pub material: u8,
+    pub borders: bool,
+    pub depth: bool,
     pub adaptive_backdrop: bool,
 }
 
 impl Default for GlassParams {
     fn default() -> Self {
-        Self { refraction: 33.0, edge_rim: 1.25, chroma: 2.0, blur: 7.0, underlay: 0.78, adaptive_backdrop: true, thickness: 1.0, adaptive: 0.0, pointer: [0.; 4], accent: [0.; 4], tint: 0.132 }
+        Self {
+            refraction: 33.0,
+            edge_rim: 1.25,
+            chroma: 2.0,
+            blur: 7.0,
+            underlay: 0.78,
+            material: 0,
+            borders: false,
+            depth: false,
+            adaptive_backdrop: true,
+            thickness: 1.0,
+            adaptive: 0.0,
+            pointer: [0.; 4],
+            accent: [0.; 4],
+            tint: 0.132,
+        }
     }
 }
 
@@ -484,7 +508,7 @@ impl LiquidEngine {
                 accent: p.accent,
                 pointer: p.pointer,
                 tint: [p.tint, p.thickness, p.adaptive, p.underlay],
-                backdrop: [if p.adaptive_backdrop { 1. } else { 0. }, 0., 0., 0.],
+                backdrop: [if p.adaptive_backdrop { 1. } else { 0. }, p.material as f32, p.borders as u8 as f32, p.depth as u8 as f32],
             };
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             self.ctx.Map(&self.cbuf, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut mapped)).ok()?;
@@ -548,17 +572,19 @@ fn backdrop_preserves_contrast_on_light_dark_and_striped_desktops() {
     for pattern in 0..3 {
         let data: Vec<u32> = (0..96 * 96).map(|i| if pattern == 0 || (pattern == 2 && i % 4 < 2) { 0xff000000 } else { 0xffffffff }).collect();
         let engine = test_engine(&data);
-        for dark in [true, false] {
-            for (underlay, blur) in [(0., 3.5), (0.6, 6.), (0.78, 9.), (0.86, 16.)] {
-                let params = GlassParams { underlay, blur, tint: 0., ..Default::default() };
-                engine
-                    .render_rect_with((0., 0.), (96, 96), 16., dark, params, |pixels| {
-                        for pixel in pixels.rows().nth(48).unwrap()[32 * 4..64 * 4].as_chunks::<4>().0 {
-                            assert_eq!(pixel[3], 255);
-                            assert!(pixel[..3].iter().all(|&v| if dark { v <= 85 } else { v >= 180 }), "{pixel:?}");
-                        }
-                    })
-                    .unwrap();
+        for material in 0..=6 {
+            for dark in [true, false] {
+                for (underlay, blur) in [(0., 3.5), (0.6, 6.), (0.78, 9.), (0.86, 16.)] {
+                    let params = GlassParams { material, borders: material > 0, depth: material > 0, underlay, blur, tint: 0., ..Default::default() };
+                    engine
+                        .render_rect_with((0., 0.), (96, 96), 16., dark, params, |pixels| {
+                            for pixel in pixels.rows().nth(48).unwrap()[32 * 4..64 * 4].as_chunks::<4>().0 {
+                                assert_eq!(pixel[3], 255);
+                                assert!(pixel[..3].iter().all(|&v| if dark { v <= 85 } else { v >= 180 }), "{pixel:?}");
+                            }
+                        })
+                        .unwrap();
+                }
             }
         }
     }

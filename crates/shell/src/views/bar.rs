@@ -1016,7 +1016,7 @@ pub fn titles(st: &State, ctx: Ctx) -> (f32, f32) {
 
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let (c, edge) = (f.c, st.cfg.bar.edge);
-    let icon = if st.cfg.general.compact && smooth_platform::wins::maximized(st.active) { st.cfg.bar.icon_size * 0.8 } else { st.cfg.bar.icon_size };
+    let icon = if (st.cfg.general.compact || st.cfg.general.desktop.smart_dock) && smooth_platform::wins::maximized(st.active) { st.cfg.bar.icon_size * 0.8 } else { st.cfg.bar.icon_size };
     let title = titles(st, ctx).0;
     f.gap(5.0);
     let tasks = st.tasks_on(ctx.monitor);
@@ -1034,6 +1034,11 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
             s.alt = Act::Open(What::Menu(Menu::System));
             s.pic = Some(START.into());
+        });
+    }
+    if st.cfg.general.desktop.folders && !crate::flow::folder_rows(st).is_empty() {
+        f.add(SLOT, |ui, r| {
+            ui.icon_button(cell(r, edge, 36., 32.), g::FOLDER, "Folders", Act::Open(What::Menu(Menu::Folders)));
         });
     }
     let n = tasks.len().min(ctx.apps);
@@ -1076,6 +1081,12 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             if alert {
                 ui.p.fill(cell(r, edge, 36.0, 34.0), 11.0, c.warn.alpha(0.22));
             }
+            if st.cfg.general.desktop.rings
+                && progress.is_none()
+                && st.sound.sessions.iter().any(|s| s.playing && !s.muted && !s.exe.is_empty() && st.wins.iter().any(|w| t.windows.contains(&w.hwnd) && s.exe.eq_ignore_ascii_case(&w.exe)))
+            {
+                ui.p.ring(icon.cx(), icon.cy(), icon.w * 0.54, 2., 1., c.good, c.track);
+            }
             if let Some(p) = progress {
                 // The dot grows along a line below it, or next to it from the bottom up. It comes first, since each goes
                 // beneath the ones before.
@@ -1084,6 +1095,9 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                     Pace::Paused => c.warn,
                     Pace::Failed => c.bad,
                 };
+                if st.cfg.general.desktop.rings {
+                    ui.p.ring(icon.cx(), icon.cy(), icon.w * 0.54, 2., p.percent as f32 / 100., col, c.track);
+                }
                 let mut line = |key: String, w, col| {
                     let from = if edge.upright() { icon.bottom() - w } else { icon.x };
                     ui.out.sprites.push(Sprite { key, r: mark(r, edge, from, w), draw: Drawn::Dot(col), badge: None, magnify: false })
@@ -1440,6 +1454,11 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             if let Some(p) = file {
                 f.add(30.0, |ui, r| {
                     ui.icon_button(r.center(28.0, 28.0), g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()));
+                });
+            }
+            if matches!(t.to, To::Sender) && n.id != 0 {
+                f.add(30., |ui, r| {
+                    ui.icon_button(r.center(28., 28.), g::CLOCK, &format!("Snooze {} min", crate::flow::minutes(st)), Act::Remind);
                 });
             }
             if let Some((label, name, act, w)) = super::note::extra(f.sh, t) {

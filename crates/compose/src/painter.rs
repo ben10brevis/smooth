@@ -48,6 +48,7 @@ pub struct Shared {
     round: ID2D1StrokeStyle,
     /// Figures of equal width, so clocks and percentages do not wobble.
     tabular: IDWriteTypography,
+    tune: std::cell::Cell<[u8; 3]>,
     widths: RefCell<Widths>,
     /// Texts that did not fit where they were drawn, once somebody asked for them.
     cut: RefCell<Option<std::collections::BTreeSet<String>>>,
@@ -67,6 +68,7 @@ impl Shared {
                 dwrite,
                 old_icons: false,
                 tabular,
+                tune: std::cell::Cell::new([100, 50, 0]),
                 widths: Default::default(),
                 cut: Default::default(),
                 formats: Default::default(),
@@ -133,7 +135,25 @@ impl Shared {
             self.dwrite.GetSystemFontCollection(&mut c, false).is_ok() && c.is_some_and(|c: IDWriteFontCollection| c.FindFamilyName(&HSTRING::from(name), &mut i, &mut ok).is_ok()) && ok.as_bool()
         }
     }
+    pub fn tune(&self, v: [u8; 3]) {
+        if self.tune.replace(v) != v {
+            self.formats.borrow_mut().clear();
+            self.widths.borrow_mut().clear();
+        }
+    }
+    fn track(&self, l: &IDWriteTextLayout) {
+        let n = self.tune.get()[2].min(10);
+        if n > 0 {
+            if let Ok(layout) = l.cast::<IDWriteTextLayout1>() {
+                unsafe {
+                    let _ = layout.SetCharacterSpacing(0., n as f32 * 0.1, 0., DWRITE_TEXT_RANGE { startPosition: 0, length: u32::MAX });
+                }
+            }
+        }
+    }
     fn format(&self, size: f32, weight: u16, align: Align, wrap: bool, icon: bool) -> Result<IDWriteTextFormat> {
+        let [scale, w, _] = self.tune.get();
+        let (size, weight) = if icon { (size, weight) } else { (size * scale.clamp(90, 110) as f32 / 100., (weight as i32 + (w as i32 - 50) * 3).clamp(100, 900) as u16) };
         let key = ((size * 100.0) as u32, weight, align, wrap, icon);
         if let Some(f) = self.formats.borrow().get(&key) {
             return Ok(f.clone());
@@ -167,6 +187,7 @@ impl Shared {
         unsafe {
             let f = self.format(size, weight, Align::Left, wrap.is_some(), false)?;
             let l = self.dwrite.CreateTextLayout(&text.encode_utf16().collect::<Vec<_>>(), &f, wrap.unwrap_or(1e5), 1e5)?;
+            self.track(&l);
             l.SetTypography(&self.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: u32::MAX })?;
             Ok(l)
         }
@@ -424,6 +445,7 @@ impl<'a> Painter<'a> {
             let Ok(f) = sh.format(t.size, t.weight, t.align, t.wrap, false) else { return };
             let utf: Vec<u16> = s.encode_utf16().collect();
             let Ok(l) = sh.dwrite.CreateTextLayout(&utf, &f, a.w, a.h) else { return };
+            sh.track(&l);
             let _ = l.SetTypography(&sh.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: utf.len() as u32 });
             self.dc.DrawTextLayout(v2(a.x, a.y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }

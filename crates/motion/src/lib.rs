@@ -145,6 +145,7 @@ pub enum Speed {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Motion {
     pub bounce: i16,
+    pub tune: Option<[u8; 3]>,
     pub style: Style,
     pub speed: Speed,
     /// No animations are wanted: everything arrives at once.
@@ -165,13 +166,14 @@ impl Motion {
             return None;
         }
         let zeta = if self.style == Style::Calm { 1.0 } else { (zeta - self.bounce as f32 / 250.0).clamp(0.5, 1.0) };
-        Some(Spring::new(omega * self.k(), zeta))
+        let [k, d, _] = self.tune.unwrap_or([100; 3]);
+        Some(Spring::new(omega * self.k() * (k.clamp(60, 150) as f32 / 100.).sqrt(), (zeta * d as f32 / 100.).clamp(0.45, 1.)))
     }
     fn time(&self, ms: f32) -> Duration {
         if self.reduced {
             Duration::ZERO
         } else {
-            Duration::from_secs_f32(ms / 1000.0 / self.k())
+            Duration::from_secs_f32(ms / 1000.0 / self.k() * self.tune.unwrap_or([100; 3])[2].clamp(60, 150) as f32 / 100.)
         }
     }
     /// The pill growing into a panel, an island opening.

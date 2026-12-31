@@ -22,6 +22,16 @@ pub enum Activity {
 use Activity::*;
 #[derive(Default)]
 pub struct Live {
+    pub panel: String,
+    pub profile: Option<u8>,
+    pub fps: u32,
+    pub frames: u32,
+    pub last_frame: Option<std::time::Instant>,
+    pub last_monitor: Vec<String>,
+    pub layout_cache: std::collections::HashMap<Vec<String>, crate::desktop::Layout>,
+    pub cycle: usize,
+    pub preview: Option<(String, String)>,
+    pub cascade: Option<Instant>,
     pub editor: Option<crate::markup::Editor>,
     pub canvas: bool,
     pub layout: Option<(Instant, crate::desktop::Layout)>,
@@ -160,7 +170,7 @@ impl State {
         if !self.cfg.alerts.activities || self.live.gaming {
             return v;
         }
-        if !self.cfg.alerts.privacy {
+        if !self.private() {
             for n in &self.notes {
                 if n.tools.end.is_some() {
                     v.push(Call(n.id));
@@ -200,6 +210,9 @@ impl State {
         let list = self.activities();
         if let Some(a) = self.live.selected.filter(|a| list.contains(a)) {
             return Some(a.pill());
+        }
+        if self.cfg.general.desktop.cycle && list.len() > 1 {
+            return Some(list[self.live.cycle / 6 % list.len()].pill());
         }
         list.into_iter().find(|a| matches!(a, Share | Call(_) | Recording(_) | Microphone | Download | Transfer(_) | Charging)).map(Activity::pill)
     }

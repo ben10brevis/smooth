@@ -24,6 +24,8 @@ const ROW_RADIUS: f32 = 14.0;
 fn page(p: Page) -> (char, &'static str) {
     match p {
         Page::General => (g::SETTINGS, tr("General")),
+        Page::Studio => (g::BRUSH, "Glass Studio"),
+        Page::Desktop => (g::ISLANDS, "Desktop tools"),
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::BAR, tr("Bar")),
         Page::Islands => (g::ISLANDS, tr("Islands")),
@@ -45,7 +47,9 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let c = ui.c;
     let mut a = ui.p.area();
     let mut nav = a.cut_left(NAV).inset(12.0, 14.0);
-    let mut top = nav.cut_top(46.0);
+    ui.plate(nav, 22., c.card);
+    nav = nav.inset(6., 6.);
+    let mut top = nav.cut_top(40.0);
     top.cut_left(8.0);
     mark(ui, top.cut_left(22.0).center(20.0, 20.0));
     top.cut_left(10.0);
@@ -273,7 +277,8 @@ impl List<'_, '_, '_> {
 }
 
 macro_rules! picks {
-    ($cur:expr, $a:ident . $b:ident; $($label:expr => $val:expr),+ $(,)?) => {
+    ($cur:expr, $a:ident . $b:ident . $d:ident; $($label:expr => $val:expr),+ $(,)?) => {&[$(($label,$cur==$val,Rc::new(|c:&mut Config| c.$a.$b.$d=$val) as Change)),+]};
+ ($cur:expr,$a:ident . $b:ident; $($label:expr => $val:expr),+ $(,)?) => {
         &[$(($label, $cur == $val, Rc::new(|c: &mut Config| c.$a.$b = $val) as Change)),+]
     };
 }
@@ -352,6 +357,8 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "tools.file_manager",
             "tools.settings",
         ],
+        Page::Studio => &["look.studio"],
+        Page::Desktop => &["general.desktop"],
         Page::Look => &[
             "look.theme",
             "look.glass",
@@ -531,6 +538,8 @@ fn rows(l: &mut List, p: Page) {
 fn page_rows(l: &mut List, p: Page) {
     match p {
         Page::General => general(l),
+        Page::Studio => studio(l),
+        Page::Desktop => desktop_tools(l),
         Page::Look => look(l),
         Page::Bar => bar(l),
         Page::Islands => islands(l),
@@ -601,6 +610,7 @@ fn stand_ins(l: &mut List) {
 fn look(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
+    l.button("Glass Studio", "Materials, motion and panel finishes", "Open", Act::Open(What::Settings(Page::Studio)));
     l.section(tr("Glass"));
     // What would change nothing is not there, and the reason is.
     let own = st.contrast.is_none();
@@ -1218,6 +1228,7 @@ fn search(l: &mut List) {
         }
     }
     l.section(tr("Good to know"));
+    l.note("Try “12 km to mi”, “clip link” for copied links, or “notes meeting” for notifications. Select a text file to preview it.");
     l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));
 }
 
@@ -1280,6 +1291,9 @@ fn alerts(l: &mut List) {
         apps.entry(id.clone()).or_insert_with(|| st.app_name(id));
     }
     for (id, name) in apps {
+        if cfg.general.desktop.priority {
+            l.switch("Priority", &name, cfg.general.desktop.rules.contains_key(&id), Act::Flow(crate::flow::Command::Priority(id.clone())));
+        }
         let options: Vec<Pick> = ["Off", "Chime", "Bell"]
             .into_iter()
             .enumerate()
@@ -1620,6 +1634,169 @@ fn short_url(u: &str) -> String {
         Some((_, rest)) => format!("{}/…", rest.split('/').next().unwrap_or(rest)),
         None => u.rsplit('\\').next().unwrap_or(u).into(),
     }
+}
+
+fn tune(l: &mut List, name: &'static str, min: u8, max: u8, default: u8) {
+    let v = l.ui.st.cfg.look.studio.value(name, default).clamp(min, max);
+    l.amount(name, &v.to_string(), (v - min) as f32 / (max - min) as f32, Slide::Tune(name, min, max));
+}
+fn studio(l: &mut List) {
+    use crate::flow::Command::*;
+    let st = l.ui.st;
+    let s = &st.cfg.look.studio;
+    let c = l.ui.c;
+    l.section("Liquid Glass materials");
+    if st.cfg.look.glass != Glass::Live || st.saving() {
+        l.note("Live glass is needed for materials and reflections. Check Appearance and power saving.");
+    }
+    let colors = [0x638bc5, 0x69bdfb, 0x697380, 0xdad6d2, 0x233666, 0x7562ec, 0x242533];
+    if l.find.is_none() {
+        for row in [0..4, 4..7] {
+            let area = l.a.cut_top(88.).inset(0., 4.);
+            if l.dry {
+                continue;
+            }
+            for (i, r) in row.clone().zip(area.columns(row.len(), 9.)) {
+                let selected = s.material as usize == i;
+                let tone = smooth_core::color::rgb(colors[i]);
+                l.ui.plate(r, 20., c.card);
+                let sample = r.inset(7., 7.);
+                let sample = rect(sample.x, sample.y, sample.w, 39.);
+                l.ui.p.fill_gradient(sample, 14., &[(0., tone.mix(c.text, 0.18)), (0.6, tone), (1., if i == 5 { smooth_core::color::rgb(0x34b9bc) } else { tone.mix(c.solid, 0.55) })], true);
+                l.ui.p.stroke(sample, 14., 1., c.text.alpha(0.34));
+                if selected {
+                    l.ui.p.stroke(r.inset(1., 1.), 19., 2., c.accent);
+                }
+                let name = Studio::NAMES[i];
+                l.ui.center(name, rect(r.x, r.bottom() - 32., r.w, 28.), 12., 600, c.text);
+                l.ui.spot(r, name, 20., Act::Set(Rc::new(move |cfg| cfg.look.studio.material = i as u8))).role = Role::Radio(selected);
+            }
+        }
+    }
+    l.toggle("Adaptive borders", "Match edge highlights to backdrop brightness", s.borders, |c| c.look.studio.borders ^= true);
+    l.toggle("Layer depth", "Lift floating menus and notifications", s.depth, |c| c.look.studio.depth ^= true);
+    l.toggle("Glass fusion", "Join nearby taskbar islands", s.fusion, |c| c.look.studio.fusion ^= true);
+    l.toggle("Cursor reflections", "Track pointer light on live glass", st.cfg.general.reflect, |c| c.general.reflect ^= true);
+    l.toggle("Wallpaper colour sync", "Use the wallpaper accent", st.cfg.look.accent.is_empty(), |c| c.look.accent = if c.look.accent.is_empty() { "windows".into() } else { String::new() });
+    l.section("Panel finishes");
+    let panel = if st.live.panel.is_empty() { "Start" } else { &st.live.panel };
+    for (label, group) in [("Main panels", ["Start", "Home", "Control Center", "Taskbar"]), ("Other panels", ["Settings", "Notifications", "Clipboard", "Menus"])] {
+        let opts: Vec<_> = group.into_iter().map(|k| (k.to_string(), panel == k, Act::Flow(Panel(k.into())))).collect();
+        l.choose(label, "", &opts);
+    }
+    let key = panel.to_string();
+    let enabled = s.panels.contains_key(panel);
+    l.switch(
+        "Custom finish",
+        panel,
+        enabled,
+        Act::Set(Rc::new(move |c| {
+            let map = &mut c.look.studio.panels;
+            if map.remove(&key).is_none() {
+                map.insert(key.clone(), Finish::default());
+            }
+        })),
+    );
+    if let Some(f) = s.panels.get(panel) {
+        for names in Studio::NAMES.chunks(4) {
+            let opts: Vec<_> = names
+                .iter()
+                .map(|name| {
+                    let i = Studio::NAMES.iter().position(|n| n == name).unwrap() as u8;
+                    let panel = panel.to_string();
+                    (name.to_string(), f.material == i, Act::Set(Rc::new(move |c| c.look.studio.panels.entry(panel.clone()).or_default().material = i)))
+                })
+                .collect();
+            l.choose("Material", "", &opts);
+        }
+        for (i, (name, n)) in
+            [("Backdrop blur", f.blur), ("Underlay", f.opacity), ("Border light", f.edge), ("Shadow depth", f.shadow), ("Corners", f.radius), ("Glass density", f.density)].into_iter().enumerate()
+        {
+            l.amount(name, &format!("{n}%"), n as f32 / 100., Slide::Finish(panel.into(), i as u8));
+        }
+    }
+    for display in &st.displays {
+        let opts: Vec<_> = [("Follow", None), ("Ice", Some(1)), ("Night", Some(4)), ("Aurora", Some(5))]
+            .into_iter()
+            .map(|(name, value)| {
+                let k = display.key.clone();
+                (
+                    name.into(),
+                    s.displays.get(&k).copied() == value,
+                    Act::Set(Rc::new(move |c| {
+                        let m = &mut c.look.studio.displays;
+                        if let Some(n) = value {
+                            m.insert(k.clone(), n);
+                        } else {
+                            m.remove(&k);
+                        }
+                    })),
+                )
+            })
+            .collect();
+        l.choose(&display.name, "Display material", &opts);
+    }
+    l.section("Day and night");
+    l.toggle("Scheduled materials", "Uses local time in 24-hour format", s.scheduled, |c| c.look.studio.scheduled ^= true);
+    if s.scheduled {
+        tune(l, "Day begins", 0, 23, 7);
+        tune(l, "Night begins", 0, 23, 19);
+        l.pick("Day", "", picks!(s.day,look.studio.day;"Original"=>0,"Ice"=>1,"Pearl"=>3,"Aurora"=>5));
+        l.pick("Night", "", picks!(s.night,look.studio.night;"Original"=>0,"Smoke"=>2,"Midnight"=>4,"Obsidian"=>6));
+    }
+    l.section("Motion Studio");
+    l.toggle("Click ripples", "", s.ripple, |c| c.look.studio.ripple ^= true);
+    l.toggle("Magnetic hover", "", s.magnet, |c| c.look.studio.magnet ^= true);
+    l.toggle("Elastic dragging", "", s.stretch, |c| c.look.studio.stretch ^= true);
+    l.toggle("Staggered grid", "", s.cascade, |c| c.look.studio.cascade ^= true);
+    for key in ["Stiffness", "Damping", "Duration"] {
+        tune(l, key, 60, 150, 100);
+    }
+    l.amount("Elasticity", &percent(st.cfg.look.elasticity as f32), st.cfg.look.elasticity as f32 / 100., Slide::Elasticity);
+    l.section("Typography");
+    tune(l, "Text scale", 90, 110, 100);
+    tune(l, "Weight", 0, 100, 50);
+    tune(l, "Letter spacing", 0, 10, 0);
+    l.toggle("App labels", "Show labels on hover", st.cfg.bar.labels, |c| c.bar.labels ^= true);
+    l.section("Local theme library");
+    l.button("Theme folder", "Share .smooththeme files from this folder", "Open", Act::Flow(Library));
+    l.button("Save appearance", "Rename Current.smooththeme before saving another", "Export", Act::Flow(Theme(true)));
+    l.button("Load appearance", "Reads Current.smooththeme", "Import", Act::Flow(Theme(false)));
+    l.button("Local icon pack", "Place PNG or ICO files named after apps in Themes/Icons", "Apply", Act::Flow(Icons));
+}
+fn desktop_tools(l: &mut List) {
+    use crate::flow::Command::*;
+    let st = l.ui.st;
+    let d = &st.cfg.general.desktop;
+    l.section("Desktop and dock");
+    l.toggle("Smart dock", "Compact the dock when windows fill the display", d.smart_dock, |c| c.general.desktop.smart_dock ^= true);
+    l.toggle("Floating folders", "Browse Start folders from the taskbar", d.folders, |c| c.general.desktop.folders ^= true);
+    l.toggle("Activity rings", "Show progress and audio on taskbar icons", d.rings, |c| c.general.desktop.rings ^= true);
+    l.toggle("Window controls", "Add window and sound actions to previews", d.previews, |c| c.general.desktop.previews ^= true);
+    l.toggle("Remember layouts", "Restore windows on display reconnection this session", d.reconnect, |c| c.general.desktop.reconnect ^= true);
+    l.section("Notifications and privacy");
+    l.toggle("Conversation stacks", "Group by sender and message title", d.stack, |c| c.general.desktop.stack ^= true);
+    l.toggle("Priority notifications", "Prioritize starred apps, calls and codes", d.priority, |c| c.general.desktop.priority ^= true);
+    l.pick("Snooze duration", "Minutes", picks!(crate::flow::minutes(st),general.desktop.snooze;"5"=>5,"15"=>15,"30"=>30,"60"=>60));
+    l.toggle("Cycle activities", "Rotate the active pill every six seconds", d.cycle, |c| c.general.desktop.cycle ^= true);
+    l.toggle("Privacy shield", "Hide personal content during detected sharing", st.cfg.alerts.quiet_shared, |c| c.alerts.quiet_shared ^= true);
+    l.toggle("Smart clipboard", "Label links, colour values, code and addresses", d.categories, |c| c.general.desktop.categories ^= true);
+    l.section("Widget gallery");
+    l.button("Smooth Canvas", "Drag widgets to any connected screen", if st.live.canvas { "Hide" } else { "Show" }, Act::Canvas);
+    for title in crate::canvas::TITLES {
+        let size = if d.hidden.iter().any(|s| s == title) { 0 } else { d.sizes.get(title).copied().unwrap_or(1) };
+        let opts: Vec<_> = ["Hide", "Regular", "Wide", "Large"].into_iter().enumerate().map(|(i, name)| (name.into(), size == i as u8, Act::Flow(Widget(title.into(), i as u8)))).collect();
+        l.choose(title, "", &opts);
+    }
+    l.section("Automatic focus");
+    l.note("Right-click an app to assign a saved Smooth Space. Gaming and Study silence alerts while active.");
+    for (id, n) in &d.focus {
+        l.button(&st.app_name(id), ["Off", "Work", "Gaming", "Study", "Entertainment"].get(*n as usize).unwrap_or(&"Off"), "Remove", Act::Flow(Assign(id.clone(), 0)));
+    }
+    l.section("Performance");
+    l.toggle("Adaptive rendering", "Reduce idle backdrop updates", d.adaptive, |c| c.general.desktop.adaptive ^= true);
+    l.toggle("Memory pressure cleanup", "Release cold caches when memory runs low", d.memory, |c| c.general.desktop.memory ^= true);
+    l.button("Renderer", &crate::canvas::performance(st), "Trim cache", Act::Flow(Trim));
 }
 
 #[cfg(test)]

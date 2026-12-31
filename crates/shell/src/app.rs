@@ -56,6 +56,7 @@ fn measure_every(on_bar: bool, opened: bool, game: bool, looks: u32) -> Option<u
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
     Workspace,
+    Cascade,
     Minute,
     Second,
     /// The next second on the clock of the bar.
@@ -709,6 +710,15 @@ impl App {
     }
 
     fn refresh(&mut self, dirty: u32) {
+        let l = &mut self.st.live;
+        l.frames = l.frames.saturating_add(1);
+        let t = l.last_frame.get_or_insert_with(Instant::now);
+        if t.elapsed().as_secs() >= 1 {
+            l.fps = (l.frames as f32 / t.elapsed().as_secs_f32()).round() as u32;
+            *t = Instant::now();
+            l.frames = 0;
+        }
+
         if self.st.live.canvas {
             crate::canvas::update(&self.st);
         }
@@ -791,7 +801,9 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        if let Some(ms) = measure_every(self.st.live.canvas || self.shows(Island::meter), widget.is_some_and(Island::meter), self.game, self.looks) {
+        if let Some(ms) =
+            measure_every(matches!(self.panel(), Some(What::Settings(Page::Desktop))) || self.st.live.canvas || self.shows(Island::meter), widget.is_some_and(Island::meter), self.game, self.looks)
+        {
             if !self.waiting(Tick::Stats) {
                 self.after(Tick::Stats, ms);
             }
@@ -807,13 +819,15 @@ impl App {
             self.after(Tick::Clock, 0);
         }
         self.look_at_devices();
-        let mixing = match self.panel() {
-            Some(What::Quick(Quick::Sound)) => true,
-            Some(What::Quick(Quick::Main)) => self.st.mixer,
-            Some(What::Home) => self.st.cfg.home.media && self.st.track.is_some(),
-            Some(What::Player) => true,
-            _ => false,
-        };
+        let mixing = self.st.cfg.general.desktop.rings
+            || match self.panel() {
+                Some(What::Windows(_)) => self.st.cfg.general.desktop.previews,
+                Some(What::Quick(Quick::Sound)) => true,
+                Some(What::Quick(Quick::Main)) => self.st.mixer,
+                Some(What::Home) => self.st.cfg.home.media && self.st.track.is_some(),
+                Some(What::Player) => true,
+                _ => false,
+            };
         if mixing != std::mem::replace(&mut self.mixing, mixing) {
             let _ = self.to.audio.send(audio::Cmd::Watch(mixing));
         }
@@ -850,6 +864,7 @@ impl App {
             );
         } else if (card || self.progress()) && playing
             || self.st.live.canvas
+            || self.st.cfg.general.desktop.cycle && self.st.activities().len() > 1
             || self.st.code.is_some()
             || (self.st.cfg.alerts.activities && (self.st.live.ticking() || self.st.notes.iter().any(|n| n.tools.stop.is_some() || n.tools.end.is_some())))
         {
@@ -900,8 +915,13 @@ impl App {
         match t {
             Tick::StartGroup => self.arm_start_group(),
             Tick::Minute => {
+                self.remember_layout();
+                if self.st.cfg.general.desktop.memory && self.panel().is_none() && crate::canvas::low_memory() {
+                    self.trim_cold();
+                }
                 let was = std::mem::replace(&mut self.st.now, util::local_now());
-                if self.st.cfg.general.night && crate::desktop::night(was) != crate::desktop::night(self.st.now) {
+                if self.st.cfg.look.studio.surface(was) != self.st.cfg.look.studio.surface(self.st.now) || self.st.cfg.general.night && crate::desktop::night(was) != crate::desktop::night(self.st.now)
+                {
                     self.look();
                     self.restyle();
                 }
@@ -933,6 +953,7 @@ impl App {
                 self.after(Tick::Clock, 1005 - into as u64);
             }
             Tick::Second => {
+                self.st.live.cycle = self.st.live.cycle.wrapping_add(1);
                 self.st.live.download.take_if(|(at, _, _, _)| at.elapsed().as_secs() >= 8);
                 self.dirty |= topic::PILL;
                 if self.st.timer.as_ref().is_some_and(|t| t.over()) {
@@ -953,7 +974,7 @@ impl App {
                     disks: disks || disk,
                     disk_activity: disks || disk && self.st.cfg.bar.disk == DiskShows::Activity,
                     adapter: self.st.cfg.bar.adapter.clone(),
-                    gpu: self.st.live.canvas || card || gpu,
+                    gpu: matches!(self.panel(), Some(What::Settings(Page::Desktop))) || self.st.live.canvas || card || gpu,
                     card: self.st.cfg.bar.card.clone(),
                     celsius: self.st.live.canvas || card || gpu && self.st.cfg.bar.gpu == GpuShows::Temperature,
                     top: match widget {
@@ -1068,7 +1089,7 @@ impl App {
             }
             Tick::Files => {
                 let q = self.st.draft(Field::Search).trim().to_string();
-                if self.st.cfg.search.files && q.chars().count() >= 2 {
+                if !crate::flow::local_query(&q) && self.st.cfg.search.files && q.chars().count() >= 2 {
                     jobs::files(&self.link, q, self.st.cfg.search.everything);
                 }
             }
@@ -1190,6 +1211,14 @@ impl App {
             }
             Tick::TrayMenu => self.tray_foreground(true),
             Tick::Start => self.replace_start(),
+            Tick::Cascade => {
+                if self.st.live.cascade.is_some_and(|t| t.elapsed().as_millis() < 260) && matches!(self.panel(), Some(What::Quick(Quick::Main))) {
+                    self.after(Tick::Cascade, 16);
+                } else {
+                    self.st.live.cascade = None;
+                }
+                self.dirty |= topic::VIEW;
+            }
             Tick::Workspace => self.place_workspace(),
             Tick::Charge => {
                 if self.st.live.charging.is_some_and(|(t, _)| t.elapsed() < Duration::from_millis(1250)) && self.st.moves() && !self.st.saving() {
@@ -1198,7 +1227,9 @@ impl App {
                 self.dirty |= topic::PILL;
             }
             Tick::Reminder => {
-                if self.quiet() || self.st.toast.as_ref().is_some_and(|t| t.until > Instant::now()) {
+                if let Some((due, _)) = self.st.live.reminders.last().filter(|e| e.0 > Instant::now()) {
+                    self.at(Tick::Reminder, *due);
+                } else if self.quiet() || self.st.toast.as_ref().is_some_and(|t| t.until > Instant::now()) {
                     self.after(Tick::Reminder, 15000);
                 } else if let Some((_, mut t)) = self.st.live.reminders.pop() {
                     t.until = Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64);
@@ -1558,6 +1589,7 @@ impl App {
         if self.st.active != h {
             self.screen_time();
             self.st.active = h;
+            self.focus_profile();
             self.st.live.tint = None;
             if self.st.cfg.look.adaptive {
                 self.after(Tick::Restyle, 25);
@@ -1641,6 +1673,9 @@ impl App {
                 if !mine && st.sound != s {
                     let turned = st.sound.device == s.device && (st.sound.volume, st.sound.muted) != (s.volume, s.muted);
                     smooth_platform::indicator::volume_ends(s.volume <= 0.0 || s.volume >= 1.0);
+                    if st.cfg.general.desktop.rings && st.sound.sessions != s.sessions {
+                        self.dirty |= topic::APPS;
+                    }
                     st.sound = s;
                     self.dirty |= topic::SOUND;
                     // The first news only says how things are.
@@ -1696,12 +1731,20 @@ impl App {
                     self.dirty |= topic::POWER;
                 }
             }
+            Msg::Preview(path, text) => {
+                if !st.private() && st.live.preview.as_ref().is_some_and(|e| e.0 == path) {
+                    st.live.preview = Some((path, text));
+                    self.dirty |= topic::SEARCH;
+                }
+            }
             Msg::InUse(v) => {
                 if v.shared {
                     st.code = None;
                     st.live.reveal = None;
                     if st.cfg.alerts.quiet_shared {
                         st.toast = None;
+                        st.live.preview = None;
+                        st.results.clear();
                         st.shot = None;
                         st.live.reply = None;
                         st.drafts.remove(&Field::Reply);
@@ -1713,6 +1756,9 @@ impl App {
                     st.live.mic.get_or_insert_with(Instant::now);
                 }
                 st.in_use = v;
+                if st.in_use.shared && st.cfg.alerts.quiet_shared && self.panel().is_some_and(crate::flow::personal) {
+                    self.close(false);
+                }
                 let shown = self.panel().cloned();
                 self.watch(shown.as_ref());
                 self.dirty |= topic::PILL | topic::NOTES;
@@ -1800,7 +1846,7 @@ impl App {
                     st.top = t;
                 }
                 // A curve always moves on, and a panel shows more than the bar.
-                self.dirty |= if matches!(self.shown.panel.as_ref().map(|p| &p.what), Some(What::Widget(_))) {
+                self.dirty |= if matches!(self.shown.panel.as_ref().map(|p| &p.what), Some(What::Widget(_) | What::Settings(Page::Desktop))) {
                     topic::STATS
                 } else {
                     views::bar::meters(st).iter().zip(&was).filter(|(now, was)| now != was).fold(views::bar::curves(st), |all, (m, _)| all | m.0)
@@ -2082,7 +2128,10 @@ impl App {
             c => Color::parse(c).map(|c| if dark { smooth_core::color::readable(c) } else { c }),
         };
         let accent = accent.unwrap_or(self.st.accent);
+        let s = &cfg.look.studio;
+        self.gfx.shared.tune([s.value("Text scale", 100), s.value("Weight", 50), s.value("Letter spacing", 0)]);
         self.motion = Motion {
+            tune: Some(["Stiffness", "Damping", "Duration"].map(|k| s.value(k, 100))),
             style: if cfg.look.style == MotionStyle::Calm || self.st.saving() { Style::Calm } else { Style::Springy },
             bounce: cfg.look.elasticity as i16 - 50
                 + match cfg.look.style {
@@ -2135,6 +2184,7 @@ impl App {
         let displays = Display::list(&all, &util::monitor_names());
         if self.st.displays != displays {
             self.st.displays = displays;
+            self.display_layout();
             self.dirty = topic::ALL;
         }
         match self.run.screens {
@@ -2772,6 +2822,13 @@ impl App {
 
     /// Open a panel. `from`: what it belongs to; found out when not given.
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
+        if self.st.in_use.shared && self.st.cfg.alerts.quiet_shared && crate::flow::personal(&what) {
+            return;
+        }
+        if matches!(what, What::Quick(Quick::Main)) && self.st.cfg.look.studio.cascade && self.st.moves() {
+            self.st.live.cascade = Some(Instant::now());
+            self.after(Tick::Cascade, 16);
+        }
         if matches!(self.grab, crate::input::Grab::Start { .. }) {
             win::capture(None);
             self.let_go();
@@ -2967,7 +3024,10 @@ impl App {
                 self.st.drafts.remove(&Field::Reply);
             }
             What::Switcher => self.clear_switch(),
-            What::Start => self.theirs.closed(),
+            What::Start => {
+                self.st.live.preview = None;
+                self.theirs.closed();
+            }
             _ => {}
         }
         self.commit_field();
@@ -3098,7 +3158,12 @@ impl App {
                 // Pictures of people go when their messages do.
                 let notes = &self.st.notes;
                 self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
-                let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
+                let mut fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
+                if self.st.cfg.general.desktop.priority {
+                    fresh.sort_by_key(|n| {
+                        !(self.st.cfg.general.desktop.rules.contains_key(&n.aumid) || n.tools.end.is_some() || smooth_core::codes::find(&format!("{} {}", n.title, n.body)).is_some())
+                    });
+                }
                 for n in fresh.into_iter().rev() {
                     self.toast(n);
                 }
@@ -3122,7 +3187,8 @@ impl App {
         self.st.private() || (self.st.cfg.alerts.quiet_shared && os::privacy::shared())
     }
     pub fn quiet(&self) -> bool {
-        self.st.cfg.general.scheduled && crate::desktop::quiet_hours(util::local_now())
+        matches!(self.st.live.profile, Some(2 | 3))
+            || self.st.cfg.general.scheduled && crate::desktop::quiet_hours(util::local_now())
             || self.st.cfg.alerts.do_not_disturb
             || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
             || self.shared()
@@ -3602,6 +3668,23 @@ impl App {
         let now = self.st.cfg.clone();
         if was == now {
             return;
+        }
+        if self.st.live.canvas && was.general.desktop != now.general.desktop {
+            crate::canvas::configure(&self.st);
+        }
+        if self.st.in_use.shared && now.alerts.quiet_shared && !was.alerts.quiet_shared {
+            self.st.live.preview = None;
+            self.st.results.clear();
+            self.st.toast = None;
+            self.st.code = None;
+            self.st.shot = None;
+        }
+        if was.general.desktop.focus != now.general.desktop.focus {
+            self.focus_profile();
+        }
+        if was.general.desktop.reconnect != now.general.desktop.reconnect {
+            self.st.live.layout_cache.clear();
+            self.remember_layout();
         }
         if !now.alerts.codes {
             self.st.code = None;

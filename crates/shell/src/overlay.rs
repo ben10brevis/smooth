@@ -226,6 +226,8 @@ pub struct Overlay {
     /// A point of glass above the bar, see `feel`.
     feeler: SpriteVisual,
     /// One piece of glass from side to side, under the islands.
+    joins: Vec<Glass>,
+    adaptive: bool,
     band: Option<Glass>,
     /// A window fills this screen, up to the bar.
     pub filled: bool,
@@ -238,6 +240,7 @@ pub struct Overlay {
     style: GlassStyle,
     liquid: Option<smooth_compose::liquid::LiquidEngine>,
     liquid_dark: bool,
+    studio: smooth_core::config::Studio,
     reflect: bool,
     quick_layer: bool,
     materials: std::collections::HashMap<Island, u8>,
@@ -330,6 +333,8 @@ impl Overlay {
             gfx: gfx.clone(),
             _target: target,
             feeler,
+            joins: vec![],
+            adaptive: false,
             band: None,
             line: None,
             filled: false,
@@ -339,6 +344,7 @@ impl Overlay {
             style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st), edge.inward(-1.0))?,
             liquid: None,
             liquid_dark: st.pal.dark,
+            studio: Default::default(),
             reflect: false,
             quick_layer: true,
             materials: Default::default(),
@@ -448,6 +454,9 @@ impl Overlay {
             None => Backdrop::Live,
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st), self.edge.inward(-1.0))?;
+        self.studio = st.cfg.look.studio.clone();
+        self.studio.stretch &= st.moves();
+        self.adaptive = st.cfg.general.desktop.adaptive;
         self.reflect = st.cfg.general.reflect;
         self.quick_layer = st.cfg.quick.background_layer;
         self.materials = Island::ALL.iter().filter_map(|i| Some((*i, *st.cfg.general.materials.get(&format!("{i:?}"))?))).collect();
@@ -455,6 +464,9 @@ impl Overlay {
         self.liquid_dark = st.pal.dark;
         let accent = st.live.tint.unwrap_or(st.accent);
         self.liquid_params = smooth_compose::liquid::GlassParams {
+            material: crate::flow::material(st, self.m.id),
+            borders: self.studio.borders,
+            depth: self.studio.depth,
             pointer: [0.; 4],
             accent: [accent.r, accent.g, accent.b, 1.0],
             refraction: st.cfg.look.refraction * self.scale,
@@ -483,7 +495,7 @@ impl Overlay {
             for (s, _) in &self.leaving {
                 let _ = s.glass.clear_liquid();
             }
-            if let Some(b) = &self.band {
+            for b in self.band.iter().chain(&self.joins) {
                 let _ = b.clear_liquid();
             }
         }
@@ -494,7 +506,7 @@ impl Overlay {
             // As in `refresh`, one that fails does not keep the others from it.
             done = done.and(s.redo(&cx, &self.style));
         }
-        if let Some(b) = &self.band {
+        for b in self.band.iter().chain(&self.joins) {
             b.style(&self.style, &st.pal)?;
         }
         self.target = None;
@@ -589,12 +601,60 @@ impl Overlay {
                 _ => {}
             }
         }
+        let mut joined = Vec::new();
+        let mut groups: Vec<(Rect, Vec<Island>)> = vec![];
+        if self.studio.fusion && !whole && self.side == Side::Here {
+            let vertical = self.edge.upright();
+            let along = |r: Rect| if vertical { r.y } else { r.x };
+            let mut resting: Vec<_> = self
+                .bar
+                .iter()
+                .filter(|(i, s)| matches!(s.what, What::Island(_)) && Some(*i) != held && self.edge.turn((s.rect.w, s.rect.h)).1 <= views::bar::PILL_H)
+                .map(|(i, s)| (*i, s.rect))
+                .collect();
+            resting.sort_by(|a, b| along(a.1).total_cmp(&along(b.1)));
+            for (i, r) in resting {
+                if let Some((a, ids)) = groups.last_mut() {
+                    let gap = along(r) - if vertical { a.bottom() } else { a.right() };
+                    let off = if vertical { a.cx() - r.cx() } else { a.cy() - r.cy() };
+                    if (-1.0..=14.).contains(&gap) && off.abs() < 1. {
+                        if vertical {
+                            a.h = r.bottom() - a.y;
+                        } else {
+                            a.w = r.right() - a.x;
+                        }
+                        ids.push(i);
+                        continue;
+                    }
+                }
+                groups.push((r, vec![i]));
+            }
+            groups.retain(|(_, v)| v.len() > 1);
+        }
+        for (idx, (r, ids)) in groups.iter().enumerate() {
+            if idx == self.joins.len() {
+                let b = Glass::new(&self.gfx, self.whole_screen())?;
+                b.style(&self.style, &st.pal)?;
+                self.bars.Children()?.InsertAtBottom(&b.root)?;
+                self.joins.push(b);
+            }
+            let b = &self.joins[idx];
+            let shape = Shape { rect: px(*r, self.scale), radius: views::radius(st, &What::Island(ids[0]), (r.w, r.h)) * self.scale };
+            b.move_to(shape, motion.follow().filter(|_| b.visible()))?;
+            if !b.visible() {
+                b.fade_in(time)?;
+            }
+            joined.extend_from_slice(ids);
+        }
+        for b in self.joins.drain(groups.len()..) {
+            self.bars.Children()?.Remove(&b.root)?;
+        }
         // Islands that are leaving stay as they are.
         if self.side != Side::Gone {
             for (i, s) in &self.bar {
                 // A panel, a message that reaches out of the strip and what hangs on the pointer have glass of their own.
                 let flat = matches!(s.what, What::Island(_)) && self.edge.turn((s.rect.w, s.rect.h)).1 <= views::bar::PILL_H && held != Some(*i);
-                s.glass.bare(whole && flat, time)?;
+                s.glass.bare((whole || joined.contains(i)) && flat, time)?;
             }
         }
         Ok(())
@@ -929,9 +989,9 @@ impl Overlay {
     pub fn drag_note(&self, dx: f32, dy: f32) {
         let op = (1.0 - dx.abs() / 260.0).clamp(0.25, 1.0);
         if let Some(s) = &self.note {
-            let _ = s.glass.drag_offset(dx * self.scale, dy * self.scale, op);
+            let _ = s.glass.drag_offset(dx * self.scale, dy * self.scale, op, self.studio.stretch);
         } else if let Some((_, s)) = self.bar.iter().find(|(i, _)| *i == Island::Pill) {
-            let _ = s.glass.drag_offset(dx * self.scale, dy * self.scale, op);
+            let _ = s.glass.drag_offset(dx * self.scale, dy * self.scale, op, self.studio.stretch);
         }
     }
     /// Spring the notification card / pill toast back to rest.
@@ -1548,18 +1608,34 @@ impl Overlay {
     /// Finish what was scheduled. Returns when to look again.
     pub fn tick(&mut self, now: Instant) -> Option<Instant> {
         let mut next: Option<Instant> = None;
-        let mut soon = |t: Option<Instant>| {
+        fn schedule(next: &mut Option<Instant>, t: Option<Instant>) {
             if let Some(t) = t {
-                next = Some(next.map_or(t, |n| n.min(t)));
+                *next = Some(next.map_or(t, |n| n.min(t)));
             }
-        };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.note, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
-            soon(s.tick(now));
         }
-        soon(self.band.as_ref().and_then(|b| b.tick(now).ok().flatten()));
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.note, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
+            schedule(&mut next, s.tick(now));
+        }
+        for b in self.band.iter().chain(&self.joins) {
+            schedule(&mut next, b.tick(now).ok().flatten());
+        }
         if self.side != Side::Gone && !self.kept_off {
             if let Some(eng) = &self.liquid {
-                if now.saturating_duration_since(self.last_glass) >= self.glass_interval && eng.capture() {
+                let idle = self.adaptive
+                    && next.is_none()
+                    && self.pop.is_none()
+                    && self.sheet.is_none()
+                    && self.menu.is_none()
+                    && self.note.is_none()
+                    && self.leaving.is_empty()
+                    && (!self.reflect || {
+                        let (x, y) = smooth_platform::util::cursor();
+                        let (x, y) = self.desktop_point(x, y);
+                        self.bar.iter().all(|(_, s)| !s.rect.inset(-120., -120.).contains(x, y))
+                    })
+                    && self.bar.iter().all(|(_, s)| matches!(s.what, What::Island(_)));
+                let interval = if idle { self.glass_interval.max(Duration::from_millis(50)) } else { self.glass_interval };
+                if now.saturating_duration_since(self.last_glass) >= interval && eng.capture() {
                     self.last_glass = now;
                     let (dark, mut params) = (self.liquid_dark, self.liquid_params);
                     crate::canvas::backdrop((self.m.x, self.m.y, self.m.w, self.m.h), Some(eng), dark, params);
@@ -1567,6 +1643,19 @@ impl Overlay {
                         let (x, y) = smooth_platform::util::cursor();
                         params.pointer = [(x - self.m.x) as f32, (y - self.m.y) as f32, 1., 0.];
                     }
+                    let finish = |what: &What, p: &mut smooth_compose::liquid::GlassParams| {
+                        if let Some(f) = self.studio.panels.get(crate::flow::target(what)) {
+                            p.material = f.material.min(6);
+                            p.blur = (3. + f.blur.min(100) as f32 * 0.34) * self.scale;
+                            p.underlay = f.opacity.min(100) as f32 * 0.01;
+                            p.edge_rim = f.edge.min(100) as f32 * 0.025;
+                            p.thickness = 0.5 + f.density.min(100) as f32 * 0.01;
+                        }
+                        if !self.quick_layer && matches!(what, What::Quick(_)) {
+                            p.underlay = 0.;
+                            p.adaptive_backdrop = false;
+                        }
+                    };
                     for (island, s) in &self.bar {
                         let mut params = params;
                         match self.materials.get(island) {
@@ -1587,19 +1676,19 @@ impl Overlay {
                             }
                             _ => {}
                         }
+                        finish(&s.what, &mut params);
                         let _ = s.glass.update_liquid(eng, dark, params);
                     }
                     let panels = [&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.cargo].into_iter().flatten();
                     for s in panels.chain(self.leaving.iter().map(|(s, _)| s)) {
                         let mut params = params;
-                        if !self.quick_layer && matches!(s.what, What::Quick(_)) {
-                            // Keep the shader's final contrast guard even with the tint layer off.
-                            params.underlay = 0.;
-                            params.adaptive_backdrop = false;
-                        }
+
+                        finish(&s.what, &mut params);
                         let _ = s.glass.update_liquid(eng, dark, params);
                     }
-                    if let Some(b) = &self.band {
+                    for b in self.band.iter().chain(&self.joins) {
+                        let mut params = params;
+                        finish(&What::Island(Island::Apps), &mut params);
                         let _ = b.update_liquid(eng, dark, params);
                     }
                 }
@@ -1610,7 +1699,7 @@ impl Overlay {
         let mut gone = false;
         self.leaving.retain_mut(|(s, c)| {
             let t = s.tick(now);
-            soon(t);
+            schedule(&mut next, t);
             // A surface on its way out lives until its glass is hidden.
             let keep = s.glass.leaving();
             if !keep {
@@ -1638,7 +1727,7 @@ impl Overlay {
             let list = self.wanted_pictures();
             self.thumbs.show(&list, 9.0 * self.scale);
         }
-        soon(self.thumbs_at);
+        schedule(&mut next, self.thumbs_at);
         let panels = &self.panels;
         self.fading_drags.retain(|(v, t)| {
             if now >= *t {
@@ -1646,14 +1735,14 @@ impl Overlay {
             }
             now < *t
         });
-        soon(self.fading_drags.iter().map(|f| f.1).min());
+        schedule(&mut next, self.fading_drags.iter().map(|f| f.1).min());
         if self.hide_at.is_some_and(|t| now >= t) {
             self.hide_at = None;
             self.out = true;
             win::visible(self.show, false);
         }
-        soon(self.hide_at);
-        soon(self.fit(now));
+        schedule(&mut next, self.hide_at);
+        schedule(&mut next, self.fit(now));
         next
     }
     pub fn raise(&self) {

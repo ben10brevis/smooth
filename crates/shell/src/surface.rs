@@ -909,7 +909,7 @@ impl Page {
             Some(b) => (b.scroller.clone(), b.hover.visual.cast()?, x - b.area.x, y - b.area.y + b.scroll),
             _ => (self.root.clone(), self.chrome.visual.cast()?, x, y),
         };
-        let v = play::bloom(cx.gfx, px(r, k), q * k, (x * k, y * k), light, time)?;
+        let v = play::bloom(cx.gfx, px(r, k), q * k, (x * k, y * k), light, time, cx.st.cfg.look.studio.ripple)?;
         host.Children()?.InsertAbove(&v, &above)?;
         self.gone.push((host, v.cast()?, Instant::now() + time));
         Ok(())
@@ -994,8 +994,11 @@ impl Page {
     }
 
     pub fn hover(&mut self, cx: &Cx, p: Option<Place>) -> Result<()> {
+        self.hover_at(cx, p, (0., 0.))
+    }
+    pub fn hover_at(&mut self, cx: &Cx, p: Option<Place>, shift: (f32, f32)) -> Result<()> {
         let k = cx.scale;
-        let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, s.r, s.glow?))));
+        let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, if cx.st.cfg.look.studio.magnet && cx.st.moves() { s.r.inset(-1., -1.).offset(shift.0, shift.1) } else { s.r }, s.glow?))));
         let (time, spring) = (cx.motion.content_in().mul_f32(0.6), cx.motion.feedback());
         // Within a list the highlight slides, across the page it does not.
         let near = |f: &Frame, r: Rect| spring.filter(|_| f.seen().is_some_and(|a| hover_neighbors(a, r)));
@@ -1174,6 +1177,9 @@ pub struct Surface {
     pub rect: Rect,
 }
 
+fn shadow(st: &State, what: &What) -> f32 {
+    st.cfg.look.studio.panels.get(crate::flow::target(what)).map_or(1., |f| f.shadow as f32 * 0.01)
+}
 impl Surface {
     /// `anchor`: the point that stays while the glass grows.
     pub fn new(cx: &Cx, style: &GlassStyle, overlay: (f32, f32), what: &What, r: Rect, anchor: (f32, f32)) -> Result<Surface> {
@@ -1182,6 +1188,7 @@ impl Surface {
             glass.over()?;
         }
         glass.style(style, &cx.st.pal)?;
+        glass.shadow_depth(shadow(cx.st, what))?;
         glass.set_anchor(anchor.0, anchor.1)?;
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what, cx.ctx.monitor), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
@@ -1232,6 +1239,21 @@ impl Surface {
         if change == views::Change::InPlace && other && !stays && !views::flows(&self.what, what) {
             change = views::Change::Page;
         }
+        let direction = match (&self.what, what) {
+            (What::Quick(crate::state::Quick::Main), What::Quick(_)) => 1.,
+            (What::Quick(_), What::Quick(crate::state::Quick::Main)) => -1.,
+            (What::Settings(a), What::Settings(b)) if a != b => {
+                if (*a as usize) < (*b as usize) {
+                    1.
+                } else {
+                    -1.
+                }
+            }
+            _ => 0.,
+        };
+        if other {
+            self.glass.shadow_depth(shadow(cx.st, what))?;
+        }
         self.what = what.clone();
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
         if change == views::Change::Content {
@@ -1261,6 +1283,11 @@ impl Surface {
             let out = cx.motion.content_out();
             // The pages change places even if they do not move: one of them would stay for good.
             let entered = next.enter(cx.motion, self.glass.anchor());
+            if direction != 0. && cx.st.moves() {
+                for v in [&next.root, &next.above] {
+                    go(v, h!("Offset.X"), Some(direction * 22. * cx.scale), 0., cx.motion.panel(), Duration::ZERO)?;
+                }
+            }
             let was = std::mem::replace(&mut self.page, next);
             let left = was.leave(out);
             self.old.push((was, Instant::now() + out));
@@ -1274,6 +1301,7 @@ impl Surface {
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         self.glass.style(style, &cx.st.pal)?;
+        self.glass.shadow_depth(shadow(cx.st, &self.what))?;
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }

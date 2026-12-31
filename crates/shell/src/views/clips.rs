@@ -188,7 +188,7 @@ fn row(ui: &mut Ui, i: &StashItem, r: Rect, n: usize) {
         ui.p.icon(g::PIN, r.cut_right(18.0), 12.0, c.accent);
     }
     ui.text(&title(i), rect(r.x, r.y + 8.0, r.w, 20.0), 13.0, if matches!(i.kind, StashKind::Text(_)) { 400 } else { 600 }, c.text);
-    let sub = [ago(st, i.at), about(i)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+    let sub = [ago(st, i.at), if st.cfg.general.desktop.categories { category(i).into() } else { about(i) }].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
     ui.text(&sub, rect(r.x, r.y + 28.0, r.w, 17.0), 11.5, 400, c.dim);
 }
 fn cell(ui: &mut Ui, i: &StashItem, r: Rect, n: usize) {
@@ -237,6 +237,18 @@ pub fn title(i: &StashItem) -> String {
     }
 }
 /// A few words more.
+pub fn category(i: &StashItem) -> &'static str {
+    match &i.kind {
+        StashKind::Image(_) => "Image",
+        StashKind::Files(_) => "Files",
+        StashKind::Code { .. } => "Private",
+        _ if i.link().is_some() => "Link",
+        _ if i.color().is_some() => "Colour",
+        StashKind::Text(s) if s.contains('@') && !s.contains(char::is_whitespace) => "Address",
+        StashKind::Text(s) if ["fn ", "let ", "def ", "class ", "import ", "function ", "const ", "#include "].iter().any(|p| s.trim_start().starts_with(p)) => "Code",
+        _ => "Text",
+    }
+}
 pub fn about(i: &StashItem) -> String {
     match &i.kind {
         StashKind::Image(_) => i.picture.map_or(String::new(), |p| format!("{} × {}", p.w, p.h)),

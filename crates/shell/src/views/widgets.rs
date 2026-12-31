@@ -723,6 +723,21 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
     if closes {
         ui.icon_button(x.center(24.0, 24.0), g::CLOSE, &format!("{} {}", tr("Close"), w.title), Act::CloseWindow(w.hwnd)).tip = None;
     }
+    if ui.st.cfg.general.desktop.previews {
+        use crate::flow::Command::*;
+        let id = w.hwnd;
+        for (icon, name, act) in [
+            (g::WINDOW, "Maximize or restore", Act::Flow(Maximize(id))),
+            (g::HIDE, "Minimize", Act::Flow(Minimize(id))),
+            (g::RIGHT, "Snap right", Act::Snap(id, 1)),
+            (g::LEFT, "Snap left", Act::Snap(id, 0)),
+        ] {
+            ui.icon_button(h.cut_right(22.), icon, name, act);
+        }
+        if let Some(s) = ui.st.sound.sessions.iter().find(|s| !s.exe.is_empty() && s.exe.eq_ignore_ascii_case(&w.exe)) {
+            ui.icon_button(h.cut_right(22.), g::MUTE, "Toggle mute", Act::MuteApp(s.exe.clone(), !s.muted));
+        }
+    }
     ui.text(&w.title, h, 12.0, 400, ui.c.text);
     let shot = rect(r.x + 8.0, r.y + 34.0, r.w - 16.0, r.h - 42.0);
     if shot.h <= 0.0 {

@@ -27,7 +27,7 @@ struct Card {
     last: Option<(Instant, u64, i32, i32, GlassParams)>,
     link: Link,
 }
-const TITLES: [&str; 8] = ["Today", "Weather", "Performance", "Network", "Battery", "Sticky notes", "Music", "GitHub"];
+pub const TITLES: [&str; 8] = ["Today", "Weather", "Performance", "Network", "Battery", "Sticky notes", "Music", "GitHub"];
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match m {
@@ -64,6 +64,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                         }
                         let (heading, body) = if c.dark { (0xffdfc2, 0xfcf8f6) } else { (0x6b3718, 0x1a1616) };
                         for (text, y, size, color) in [(c.title, 13, 15, heading), (c.value.as_str(), 39, 17, body)] {
+                            let size = if area.bottom > 130 { size + 4 } else { size };
                             let font = CreateFontW(-size, 0, 0, 0, 500, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI"));
                             let old = SelectObject(dc, font.into());
                             SetTextColor(dc, COLORREF(color));
@@ -126,12 +127,17 @@ pub fn backdrop(bounds: (i32, i32, i32, i32), engine: Option<&LiquidEngine>, dar
     let (mx, my, w, h) = bounds;
     CARDS.with(|cards| {
         for card in cards.borrow_mut().iter_mut() {
+            if !unsafe { IsWindowVisible(card.window) }.as_bool() {
+                card.pixels = Vec::new();
+                card.last = None;
+                continue;
+            }
             let mut r = RECT::default();
             if unsafe { GetWindowRect(card.window, &mut r) }.is_err() {
                 continue;
             }
             let (x, y) = (r.left - mx, r.top - my);
-            if !(0..w).contains(&(x + 140)) || !(0..h).contains(&(y + 52)) {
+            if !(0..w).contains(&(x + (r.right - r.left) / 2)) || !(0..h).contains(&(y + (r.bottom - r.top) / 2)) {
                 continue;
             }
             let changed = card.dark != dark;
@@ -260,4 +266,35 @@ pub fn update(st: &State) {
             }
         }
     });
+}
+
+pub fn configure(st: &State) {
+    let cards = CARDS.with(|v| v.borrow().iter().map(|c| (c.window, c.title)).collect::<Vec<_>>());
+    let d = &st.cfg.general.desktop;
+    for (h, t) in cards {
+        unsafe {
+            let (w, b) = match d.sizes.get(t) {
+                Some(2) => (360, 104),
+                Some(3) => (420, 156),
+                _ => (280, 104),
+            };
+            let _ = SetWindowPos(h, None, 0, 0, w, b, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            SetWindowRgn(h, Some(CreateRoundRectRgn(0, 0, w + 1, b + 1, 36, 36)), true);
+            let _ = ShowWindow(h, if d.hidden.iter().any(|x| x == t) { SW_HIDE } else { SW_SHOWNOACTIVATE });
+        }
+    }
+}
+pub fn performance(st: &State) -> String {
+    let mut mem = PROCESS_MEMORY_COUNTERS::default();
+    unsafe {
+        let _ = GetProcessMemoryInfo(GetCurrentProcess(), &mut mem, size_of::<PROCESS_MEMORY_COUNTERS>() as u32);
+    }
+    let gpu = st.stats.gpus.first().map(|g| format!(" • System GPU {:.0}%", g.load * 100.)).unwrap_or_default();
+    format!("{} MB • CPU {:.1}% • {} redraws/s{gpu}", mem.WorkingSetSize >> 20, process_cpu(), st.live.fps)
+}
+
+pub fn low_memory() -> bool {
+    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut mem = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    unsafe { GlobalMemoryStatusEx(&mut mem).is_ok() && mem.dwMemoryLoad >= 88 }
 }

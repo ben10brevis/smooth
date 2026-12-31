@@ -38,7 +38,8 @@ pub fn extra(sh: &Shared, t: &Toast) -> Option<(String, &'static str, Act, f32)>
                 Join(u) => (tr("Join").into(), tr("Join"), Act::Join(u)),
                 Track(u) => (tr("Track").into(), tr("Track"), Act::Url(u)),
                 Maps(u) => (tr("Maps").into(), tr("Maps"), Act::Url(u)),
-                Remind => (tr("In 1 hour").into(), tr("In 1 hour"), Act::Remind),
+                Remind if t.note.id != 0 => return None, // The clock button already offers snooze.
+                Remind => ("Snooze".into(), "Snooze", Act::Remind),
             }
         }
         To::Timer(_) => (format!("+5 {}", tr("min")), tr("Five more minutes"), Act::Snooze),
@@ -80,6 +81,9 @@ pub fn draw(ui: &mut Ui) {
     ui.p.text(&n.body, rect(X, TOP, WORDS, a.h - TOP - 14.0 - if more.is_some() { 36.0 } else { 0.0 }), TextStyle { size: 12.5, weight: 400, align: Align::Left, color: c.dim, wrap: true });
     if let Some((label, name, act, w)) = more {
         ui.button(rect(a.w - w - 14.0, a.h - 42.0, w, 28.0), None, &label, Kind::Normal, act).label = name.into();
+    }
+    if matches!(t.to, To::Sender) && n.id != 0 {
+        ui.icon_button(rect(a.w - 68., 8., 28., 28.), g::CLOCK, &format!("Snooze {} min", crate::flow::minutes(st)), Act::Remind);
     }
     ui.icon_button(rect(a.w - 38.0, 8.0, 28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
     if let To::File(p) = &t.to {

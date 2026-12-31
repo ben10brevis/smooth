@@ -87,6 +87,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             }
             v.push(None);
             v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
+            v.push(i(g::WINDOW, "Automatic focus", Act::Open(What::Menu(Menu::Focus(id.clone())))));
             v.push(i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())));
             if st.cfg.bar.icons.contains_key(id) {
                 v.push(i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone())));
@@ -167,6 +168,10 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
                 v.extend([None, i(g::CLOSE, tr("Remove from the list"), Act::Unlist(path.clone()))]);
             }
             v
+        }
+        Menu::Folders => crate::flow::folder_rows(st).into_iter().map(|(id, label)| i(g::FOLDER, &label, Act::Flow(crate::flow::Command::Folder(id)))).collect(),
+        Menu::Focus(id) => {
+            ["Off", "Work", "Gaming", "Study", "Entertainment"].iter().enumerate().map(|(n, name)| i(g::WINDOW, name, Act::Flow(crate::flow::Command::Assign(id.clone(), n as u8)))).collect()
         }
         Menu::Spaces => {
             let mut v = vec![];

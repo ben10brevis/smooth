@@ -487,9 +487,17 @@ pub(super) fn preview(ui: &mut Ui, area: Rect) {
 fn small_tiles(ui: &mut Ui, mut a: Rect) {
     let grid = Grid::new(ui.st, a.w);
     a = a.center(grid.width, a.h);
-    for row in tiles(ui.st, false).chunks(grid.columns) {
+    for (index, row) in tiles(ui.st, false).chunks(grid.columns).enumerate() {
         for (t, r) in row.iter().zip(a.cut_top(grid.height).columns(grid.columns, grid.gap)) {
-            small_tile(ui, r, *t);
+            let lift = ui.st.live.cascade.map_or(0., |t| {
+                let k = ((t.elapsed().as_secs_f32() - index.min(5) as f32 * 0.02) / 0.16).clamp(0., 1.);
+                8. * (1. - k).powi(3)
+            });
+            let start = ui.out.spots.len();
+            small_tile(ui, r.offset(0., lift), *t);
+            for spot in &mut ui.out.spots[start..] {
+                spot.r.y -= lift;
+            }
         }
         a.cut_top(grid.gap);
     }

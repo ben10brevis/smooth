@@ -470,6 +470,14 @@ fn results(ui: &mut Ui, mut a: Rect) {
     let Some(h) = st.results.get(st.selected) else { return };
     ui.card(side);
     side = side.inset(14.0, 16.0);
+    if let (IconRef::File(p), Some((path, text))) = (&h.icon, &st.live.preview) {
+        if p == path && !st.private() {
+            ui.button(side.cut_top(34.), None, "Back to actions", Kind::Normal, Act::Flow(crate::flow::Command::Preview(p.clone())));
+            side.cut_top(10.);
+            ui.p.text(text, side, smooth_compose::TextStyle { size: 13., weight: 400, align: smooth_compose::Align::Left, color: c.text, wrap: true });
+            return;
+        }
+    }
     let file = matches!(h.icon, IconRef::File(_));
     let pic = side.cut_top(if file { 76.0 } else { 62.0 });
     match &h.icon {

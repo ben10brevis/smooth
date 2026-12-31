@@ -97,9 +97,9 @@ pub fn dip(v: &Visual, to: (f32, f32), on: Option<Spring>) -> Result<()> {
 }
 
 /// Round light, fading towards its rim.
-fn light(c: &Compositor, col: Color) -> Result<CompositionRadialGradientBrush> {
+fn light(c: &Compositor, col: Color, ripple: bool) -> Result<CompositionRadialGradientBrush> {
     let b = c.CreateRadialGradientBrush()?;
-    for (at, k) in [(0.0, 1.0), (0.35, 0.62), (0.7, 0.18), (1.0, 0.0)] {
+    for (at, k) in if ripple { [(0., 0.12), (0.49, 0.25), (0.58, 1.), (0.69, 0.)] } else { [(0.0, 1.0), (0.35, 0.62), (0.7, 0.18), (1.0, 0.0)] } {
         b.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, ui_color(col.alpha(col.a * k)))?)?;
     }
     Ok(b)
@@ -198,7 +198,7 @@ pub fn fly(gfx: &Rc<Gfx>, b: &Bitmap, k: f32, from: Rect, to: Rect, radius: f32,
 }
 
 /// Light that spreads from the point of a click inside a rounded place. Stays for `time`.
-pub fn bloom(gfx: &Gfx, r: Rect, radius: f32, at: (f32, f32), col: Color, time: Duration) -> Result<ContainerVisual> {
+pub fn bloom(gfx: &Gfx, r: Rect, radius: f32, at: (f32, f32), col: Color, time: Duration, ripple: bool) -> Result<ContainerVisual> {
     let c = &gfx.compositor;
     let spot = c.CreateContainerVisual()?;
     spot.SetOffset(Vector3 { X: r.x, Y: r.y, Z: 0.0 })?;
@@ -215,7 +215,7 @@ pub fn bloom(gfx: &Gfx, r: Rect, radius: f32, at: (f32, f32), col: Color, time: 
     v.SetSize(Vector2 { X: reach * 2.0, Y: reach * 2.0 })?;
     v.SetOffset(Vector3 { X: x - reach, Y: y - reach, Z: 0.0 })?;
     v.SetCenterPoint(Vector3 { X: reach, Y: reach, Z: 0.0 })?;
-    v.SetBrush(&light(c, col)?)?;
+    v.SetBrush(&light(c, col, ripple)?)?;
     spot.Children()?.InsertAtTop(&v)?;
     crate::glass::zoom(&v, Some(0.12), 1.0, time)?;
     shine(&v, &[(0.0, 0.7), (0.15, 1.0), (0.4, 0.75), (1.0, 0.0)], time)?;
@@ -240,12 +240,12 @@ impl Touch {
         let visual = c.CreateSpriteVisual()?;
         visual.SetSize(Vector2 { X: size.0, Y: size.1 })?;
         visual.SetCenterPoint(Vector3 { X: size.0 / 2.0, Y: size.1 / 2.0, Z: 0.0 })?;
-        visual.SetBrush(&light(c, col)?)?;
+        visual.SetBrush(&light(c, col, false)?)?;
         visual.SetOpacity(0.0)?;
         Ok(Touch { visual, size })
     }
     pub fn tint(&self, col: Color) -> Result<()> {
-        self.visual.SetBrush(&light(&self.visual.Compositor()?, col)?)
+        self.visual.SetBrush(&light(&self.visual.Compositor()?, col, false)?)
     }
     /// Light up around a point and go out again.
     pub fn at(&self, x: f32, y: f32, time: Duration) -> Result<()> {

@@ -402,6 +402,7 @@ fn percent<'a, D: serde::Deserializer<'a>>(d: D) -> Result<f32, D::Error> {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct General {
+    pub desktop: DesktopOptions,
     /// `auto`, or the code of one of the languages in `i18n`.
     pub language: String,
     pub name: String,
@@ -489,9 +490,84 @@ impl GlassPreset {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Studio {
+    pub material: u8,
+    pub day: u8,
+    pub night: u8,
+    pub scheduled: bool,
+    pub borders: bool,
+    pub depth: bool,
+    pub fusion: bool,
+    pub ripple: bool,
+    pub magnet: bool,
+    pub stretch: bool,
+    pub cascade: bool,
+    pub panels: BTreeMap<String, Finish>,
+    pub displays: BTreeMap<String, u8>,
+    pub tune: BTreeMap<String, u8>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Finish {
+    pub material: u8,
+    pub blur: u8,
+    pub opacity: u8,
+    pub edge: u8,
+    pub shadow: u8,
+    pub radius: u8,
+    pub density: u8,
+}
+impl Default for Finish {
+    fn default() -> Self {
+        Self { material: 0, blur: 35, opacity: 78, edge: 78, shadow: 40, radius: 100, density: 10 }
+    }
+}
+impl Studio {
+    pub const NAMES: [&'static str; 7] = ["Original", "Ice", "Smoke", "Pearl", "Midnight", "Aurora", "Obsidian"];
+    pub fn value(&self, key: &str, default: u8) -> u8 {
+        self.tune.get(key).copied().unwrap_or(default)
+    }
+    pub fn surface(&self, local: i64) -> u8 {
+        if !self.scheduled {
+            return self.material.min(6);
+        }
+        let hour = local.rem_euclid(86400) / 3600;
+        let start = i64::from(self.value("Day begins", 7).min(23));
+        let end = i64::from(self.value("Night begins", 19).min(23));
+        let day = if start <= end { (start..end).contains(&hour) } else { hour >= start || hour < end };
+        if day {
+            self.day.min(6)
+        } else {
+            self.night.min(6)
+        }
+    }
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DesktopOptions {
+    pub smart_dock: bool,
+    pub folders: bool,
+    pub rings: bool,
+    pub previews: bool,
+    pub stack: bool,
+    pub priority: bool,
+    pub snooze: u8,
+    pub cycle: bool,
+    pub reconnect: bool,
+    pub adaptive: bool,
+    pub memory: bool,
+    pub categories: bool,
+    pub hidden: Vec<String>,
+    pub sizes: BTreeMap<String, u8>,
+    pub focus: BTreeMap<String, u8>,
+    pub rules: BTreeMap<String, String>,
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Look {
+    pub studio: Studio,
     pub theme: Theme,
     pub glass: Glass,
     pub preset: GlassPreset,
@@ -1176,6 +1252,7 @@ impl General {
 impl Default for General {
     fn default() -> Self {
         Self {
+            desktop: DesktopOptions::default(),
             language: crate::i18n::AUTO.into(),
             name: String::new(),
             size: 100.0,
@@ -1223,6 +1300,7 @@ impl Default for Look {
         Self {
             theme: Theme::Auto,
             glass: Glass::Live,
+            studio: Studio::default(),
             preset: GlassPreset::Drop,
             refraction: 33.0,
             edge_rim: 1.25,

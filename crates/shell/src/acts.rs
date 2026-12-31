@@ -106,6 +106,7 @@ impl App {
         let done = chosen && brings_nothing(&a);
         match a {
             Act::None | Act::Slide(_) => {}
+            Act::Flow(cmd) => self.flow(cmd, at.monitor),
             Act::Space(n, save) => {
                 self.st.live.placed.clear();
                 self.space(n, save);
@@ -178,6 +179,7 @@ impl App {
                 if !self.run.hands_off {
                     self.close(false);
                     self.st.live.canvas = crate::canvas::toggle(&self.link);
+                    crate::canvas::configure(&self.st);
                     self.dirty = topic::ALL;
                 }
             }
@@ -392,14 +394,7 @@ impl App {
                 self.st.mixer = true;
                 self.dirty |= topic::VIEW;
             }
-            Act::Remind => {
-                if let Some(t) = self.st.toast.take() {
-                    let due = Instant::now() + Duration::from_secs(3600);
-                    self.st.live.reminders.insert(0, (due, t));
-                    self.at(Tick::Reminder, due);
-                    self.say(tr("Reminder set"), tr("In 1 hour"));
-                }
-            }
+            Act::Remind => self.flow(crate::flow::Command::Snooze, 0),
             Act::Reply(id) => {
                 if self.st.private() {
                     return;

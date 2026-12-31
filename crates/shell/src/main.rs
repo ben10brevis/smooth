@@ -7,6 +7,7 @@ mod canvas;
 mod clips;
 mod desktop;
 mod drop;
+mod flow;
 mod guard;
 mod icons;
 mod input;

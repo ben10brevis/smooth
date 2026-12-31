@@ -76,6 +76,8 @@ pub enum Quick {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
+    Folders,
+    Focus(String),
     Spaces,
     App(String),
     /// An app with an icon for each window, and this one.
@@ -130,6 +132,8 @@ pub enum Menu {
 pub enum Page {
     General,
     Look,
+    Studio,
+    Desktop,
     Bar,
     /// What the islands are and show.
     Islands,
@@ -147,9 +151,11 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 15] = [
+    pub const ALL: [Page; 17] = [
         Page::General,
         Page::Look,
+        Page::Studio,
+        Page::Desktop,
         Page::Bar,
         Page::Islands,
         Page::Apps,
@@ -205,6 +211,8 @@ pub enum Field {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Slide {
+    Tune(&'static str, u8, u8),
+    Finish(String, u8),
     Volume,
     Brightness(isize),
     App(String),
@@ -262,6 +270,7 @@ impl Act {
 /// What happens when something is clicked.
 #[derive(Clone)]
 pub enum Act {
+    Flow(crate::flow::Command),
     Markup(String),
     Mark(u8),
     Canvas,
@@ -1109,10 +1118,14 @@ impl State {
         if self.private() {
             return vec![];
         }
-        let from: Vec<_> = self.notes.iter().map(|n| format!("{}\n{}\n{}", self.sender(n), n.app, n.source.as_deref().unwrap_or(""))).collect();
+        let from: Vec<_> = self
+            .notes
+            .iter()
+            .map(|n| format!("{}\n{}\n{}{}", self.sender(n), n.app, n.source.as_deref().unwrap_or(""), if self.cfg.general.desktop.stack { format!("\n{}", n.title) } else { String::new() }))
+            .collect();
         let groups = smooth_core::toast::groups(&from);
         let row = |i| NoteRow { i, behind: vec![], group: None, open: false };
-        if groups.len() < 2 {
+        if groups.len() < 2 && !self.cfg.general.desktop.stack {
             return (0..from.len()).map(row).collect();
         }
         let mut out = vec![];

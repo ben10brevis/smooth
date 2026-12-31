@@ -131,6 +131,14 @@ pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
     let dir = std::path::Path::new(&f.path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let mut h = hit(&f.name, &dir, IconRef::File(f.path.clone()), if f.folder { tr("Folder") } else { tr("File") }, Act::Url(f.path.clone()), 60);
     h.more = vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(f.path.clone())), (g::COPY, tr("Copy the path"), Act::Copy(f.path.clone()))];
+    if !f.folder
+        && std::path::Path::new(&f.path)
+            .extension()
+            .and_then(|x| x.to_str())
+            .is_some_and(|s| matches!(s.to_ascii_lowercase().as_str(), "txt" | "log" | "md" | "rs" | "csv" | "json" | "toml" | "js" | "py" | "css"))
+    {
+        h.more.insert(0, (g::WINDOW, "Text preview", Act::Flow(crate::flow::Command::Preview(f.path.clone()))));
+    }
     h
 }
 
@@ -142,6 +150,27 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     }
     let mut v = vec![];
     let lower = q.to_lowercase();
+    if let Some(answer) = convert(&lower) {
+        return vec![hit(&answer, q, IconRef::Glyph(g::CALC), "Conversion", Act::Copy(answer.clone()), 1100)];
+    }
+    if let Some(term) = lower.strip_prefix("clip ") {
+        if !st.private() {
+            for item in &st.stash.items {
+                if matches!(item.kind, smooth_core::stash::StashKind::Code { .. }) {
+                    continue;
+                }
+                let title = crate::views::clips::title(item);
+                let kind = crate::views::clips::category(item);
+                if format!("{kind} {title}").to_lowercase().contains(term) {
+                    v.push(hit(&title, kind, IconRef::Glyph(g::COPY), "Clipboard", Act::StashCopy(item.id), 1100));
+                    if v.len() == 30 {
+                        break;
+                    }
+                }
+            }
+        }
+        return v;
+    }
     if let Some(term) = lower.strip_prefix("notes ") {
         if st.cfg.general.history && !st.private() {
             for n in st.notes.iter().filter(|n| format!("{} {} {}", n.app, n.title, n.body).to_lowercase().contains(term)).take(30) {
@@ -291,6 +320,39 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         st.apps = ["Notepad", "Notion", "Steam", "Calculator"].iter().map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.to_string(), ..Default::default() }).collect();
         st
+    }
+    #[test]
+    fn private_clipboard_results_stay_local() {
+        use smooth_core::stash::StashKind;
+        let mut st = state();
+        st.stash.push(StashKind::Text("https://example.org".into()), 100, None);
+        st.stash.push(StashKind::Code { code: "128456".into(), from: "Bank".into() }, 101, None);
+        let hits = results(&st, "clip link");
+        assert_eq!(hits.len(), 1);
+        assert!(matches!(hits[0].act, Act::StashCopy(_)));
+        assert!(results(&st, "clip 128456").is_empty());
+        assert!(crate::flow::local_query("CLIP link"));
+        st.cfg.alerts.privacy = true;
+        assert!(results(&st, "clip link").is_empty());
+    }
+    #[test]
+    fn studio_and_desktop_round_trip() {
+        let mut cfg = state().cfg;
+        let s = &mut cfg.look.studio;
+        s.scheduled = true;
+        s.day = 1;
+        s.night = 4;
+        assert_eq!(s.surface(7 * 3600), 1);
+        assert_eq!(s.surface(19 * 3600), 4);
+        s.tune.insert("Day begins".into(), 20);
+        s.tune.insert("Night begins".into(), 5);
+        assert_eq!(s.surface(-3600), 1);
+        assert_eq!(s.surface(12 * 3600), 4);
+        s.panels.insert("Home".into(), Default::default());
+        cfg.general.desktop.snooze = 15;
+        let copy: smooth_core::config::Config = serde_json::from_slice(&serde_json::to_vec(&cfg).unwrap()).unwrap();
+        assert_eq!(copy.look.studio, cfg.look.studio);
+        assert_eq!(copy.general.desktop, cfg.general.desktop);
     }
     #[test]
     fn the_obvious_answer_comes_first() {
@@ -506,4 +568,48 @@ mod tests {
         assert!(!after.iter().any(|h| matches!(&h.act, Act::Launch(id) if id == "notepad")));
         assert!(after.iter().any(|h| matches!(&h.icon, IconRef::File(p) if p == r"C:\notes.txt")));
     }
+}
+
+fn convert(query: &str) -> Option<String> {
+    let words: Vec<_> = query.split_whitespace().collect();
+    let [amount, src, "to" | "in", dst] = words.as_slice() else {
+        return None;
+    };
+    let amount = amount.parse::<f64>().ok()?;
+    let units = [
+        ("m", 0, 1.),
+        ("km", 0, 1000.),
+        ("cm", 0, 0.01),
+        ("mm", 0, 0.001),
+        ("mi", 0, 1609.344),
+        ("ft", 0, 0.3048),
+        ("in", 0, 0.0254),
+        ("kg", 1, 1.),
+        ("g", 1, 0.001),
+        ("lb", 1, 0.45359237),
+        ("oz", 1, 0.028349523125),
+        ("h", 2, 3600.),
+        ("min", 2, 60.),
+        ("s", 2, 1.),
+    ];
+    let result = match (*src, *dst) {
+        ("c", "f") => amount * 1.8 + 32.,
+        ("f", "c") => (amount - 32.) / 1.8,
+        _ => {
+            let (_, a, x) = units.iter().find(|u| u.0 == *src)?;
+            let (_, b, y) = units.iter().find(|u| u.0 == *dst)?;
+            if a != b {
+                return None;
+            }
+            amount * x / y
+        }
+    };
+    result.is_finite().then(|| format!("{} {dst}", format!("{result:.8}").trim_end_matches('0').trim_end_matches('.')))
+}
+#[test]
+fn unit_groups() {
+    assert_eq!(convert("1 mi to km").as_deref(), Some("1.609344 km"));
+    assert_eq!(convert("32 f in c").as_deref(), Some("0 c"));
+    assert!(convert("2 kg to m").is_none());
+    assert!(convert("nan m to km").is_none());
 }
