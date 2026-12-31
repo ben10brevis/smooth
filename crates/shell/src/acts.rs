@@ -179,8 +179,8 @@ impl App {
             Act::Canvas => {
                 if !self.run.hands_off {
                     self.close(false);
-                    self.st.live.canvas = crate::canvas::toggle(&self.link);
-                    crate::canvas::configure(&self.st);
+                    self.st.live.canvas ^= true;
+                    crate::canvas::sync(&self.st, &self.link);
                     self.dirty = topic::ALL;
                 }
             }
@@ -605,6 +605,10 @@ impl App {
             }
             Act::Choose(a) => {
                 self.cancel(crate::app::Tick::Browse);
+                if self.st.pill(at.monitor) == Pill::Toast {
+                    self.st.toast = None;
+                    self.dirty |= topic::NOTES;
+                }
                 self.st.live.selected = Some(a);
                 self.st.live.hover = None;
                 self.dirty |= topic::PILL;

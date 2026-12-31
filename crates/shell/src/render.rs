@@ -41,6 +41,9 @@ pub fn run(args: &[String]) -> Result<()> {
         let has = |f: &str| args.iter().any(|a| a == f);
         let val = |f: &str| args.iter().find_map(|a| a.strip_prefix(f)?.strip_prefix('='));
         smooth_core::i18n::set_language(args.iter().find(|a| smooth_core::i18n::find(a).is_some()).map_or("en", |a| a.as_str()));
+        if !has("unrestricted-ram") {
+            smooth_platform::util::resident_budget(true);
+        }
         let gfx = Gfx::new()?;
         gfx.shared.set_locale(smooth_core::i18n::tag());
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
@@ -103,6 +106,12 @@ pub fn run(args: &[String]) -> Result<()> {
         if let Some(k) = st.keys.take() {
             let ctx = Ctx { apps: 0, monitor: k.monitor, w: 1920.0, h: 1080.0 };
             st.keys = Some(Keys { width: views::bar::pill_width(&st, &gfx.shared, ctx), ..k });
+        }
+        if name == "widget-memory" {
+            let mut sampler = os::stats::Sampler::default();
+            if let Some(own) = sampler.top(1, os::stats::By::Memory, &Default::default()).pop().filter(|p| p.all.iter().any(|i| i.pid == std::process::id())) {
+                st.top.insert(0, own);
+            }
         }
         let out = args.get(1).cloned().unwrap_or("out.png".into());
         // The first pass finds out which pictures are needed.
@@ -537,6 +546,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "code" => {}
                     "music-line" => st.cfg.pill.progress = true,
                     "music-lyrics" => sing(st),
+                    "music-split" => st.timer = Some(Timer { total: 300, ends: Instant::now() + Duration::from_secs(72), paused: None, focus: false }),
                     "music-swipe" => {
                         st.live.selected = st.notes.first().map(|n| crate::activity::Activity::Notice(n.id));
                     }
@@ -771,6 +781,16 @@ fn agent(title: &str, phase: Phase) -> Agent {
     Agent { id: title.into(), title: title.into(), project: "Notes".into(), run: String::new(), phase, by: Maker::T3, within: vec![] }
 }
 
+fn island_glass(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) {
+    if matches!(w, What::Island(Island::Pill)) {
+        if let Some((_, width, gap)) = views::bar::companion(st, ctx) {
+            glass(p, st, rect(r.x, r.y, r.w - width - gap, r.h), r.h / 2.);
+            glass(p, st, rect(r.right() - width, r.y, width, r.h), r.h / 2.);
+            return;
+        }
+    }
+    glass(p, st, r, views::radius(st, w, (r.w, r.h)));
+}
 fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
     let shadow = if st.pal.edge.is_some() { 0.0 } else { st.cfg.look.shadows / 100.0 } * if st.pal.dark { 0.018 } else { 0.007 };
     for i in (1..=14).rev().filter(|_| shadow > 0.0) {
@@ -906,7 +926,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], open: Option<&What>, screen: 
                 for (i, r) in &all {
                     let (r, what) = (r.offset(cut.0 + sunk.0, cut.1 + sunk.1), What::Island(*i));
                     if !whole || edge.turn((r.w, r.h)).1 > views::bar::PILL_H {
-                        glass(p, st, r, views::radius(st, &what, (r.w, r.h)));
+                        island_glass(p, st, ctx, &what, r);
                     }
                     view(p, st, ctx, &what, r, 0.0);
                 }
@@ -918,7 +938,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], open: Option<&What>, screen: 
             }
             Some(x) => {
                 let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
-                glass(p, st, r, views::radius(st, x, (r.w, r.h)));
+                island_glass(p, st, ctx, x, r);
                 view(p, st, ctx, x, r, scroll);
                 if let Some(f) = st.start_folder().filter(|_| *x == What::Start) {
                     let sheet = What::StartFolder(f.id);

@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.6
+
+### Living Glass
+- Follow a second activity beside music, a timer or a notification. Select the smaller capsule to bring it forward. Adjust the gap and liquid merge effect in Everyday.
+- Detach individual mini widgets in Desktop tools. Drag them between screens and choose each widget’s size, glass tint and always-on-top behaviour separately.
+- Find Smooth pinned at the top of the Memory monitor. Other apps remain sorted by memory use.
+- Large glass surfaces now render in smaller full-resolution bands. The adaptive memory budget releases cold previews and asks Windows to limit resident memory to 46 MiB. Turn it off under Desktop tools if paging slows down your device.
+
 ## 0.7.5
 
 ### Clock and live playback

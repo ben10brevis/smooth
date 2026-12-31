@@ -1261,6 +1261,36 @@ fn sung(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
     ui.out.verse = Some((high, line.into(), Ui::style(size, 600, ui.c.text, Align::Center)));
     ui.center(&below, rect(r.x, 24.0, r.w, 15.0), 11.0, 400, ui.c.dim);
 }
+/// Reserve the second capsule in the same bar layout as its owner.
+pub fn companion(st: &State, ctx: Ctx) -> Option<(crate::activity::Activity, f32, f32)> {
+    use crate::activity::Activity::*;
+    let d = &st.cfg.general.everyday;
+    let now = st.pill(ctx.monitor);
+    if d.joined_pill || d.disable_swipe || !st.can_browse() || st.cfg.bar.edge.upright() || ctx.w < 680. || !matches!(now, Pill::Media | Pill::Live(_) | Pill::Timer | Pill::Agents | Pill::Toast) {
+        return None;
+    }
+    let a = st.activities().into_iter().filter(|a| a.pill() != now && !matches!(a, Device(_))).min_by_key(|a| match a {
+        Call(_) | Recording(_) | Microphone => 0,
+        Music => 1,
+        Timer => 2,
+        Download | Transfer(_) => 3,
+        _ => 4,
+    })?;
+    let width = match a {
+        Music => 72.,
+        Timer => 104.,
+        _ => 100.,
+    };
+    Some((
+        a,
+        width,
+        match d.pill_gap {
+            1 => 5.,
+            2 => 14.,
+            _ => 9.,
+        },
+    ))
+}
 fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     let now = st.pill(ctx.monitor);
     let wide = if matches!(now, Pill::Volume | Pill::Light | Pill::Keyboard | Pill::Hint) {
@@ -1271,6 +1301,50 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
         0.0
     };
     says(f, st, ctx, now.clone(), wide);
+    if let Some(ui) = &mut f.ui {
+        ui.out.primary_width = Some(f.x);
+    }
+    if let Some((activity, width, gap)) = companion(st, ctx) {
+        use crate::activity::Activity::*;
+        f.gap(gap);
+        let c = f.c;
+        f.add(width, |ui, mut r| {
+            ui.out.companion = Some((width, gap));
+            let (label, _, progress) = activity.detail(st);
+            ui.spot(r, &label, r.h / 2., Act::Choose(activity)).tip = Some(label.clone());
+            let timer = st.timer.as_ref().filter(|_| activity == Timer).map(|t| t.shown());
+            let icon = r.cut_left(40.);
+            if let Some(v) = timer.as_ref().map(|v| v.1).or(progress) {
+                ui.p.ring(icon.cx(), icon.cy(), 12., 2., v, c.accent, c.track);
+            }
+            if activity == Music {
+                if let Some((_, art, _)) = &st.cover {
+                    ui.p.image(art, icon.center(24., 24.), 7., 1.);
+                } else {
+                    ui.p.icon(g::PLAY, icon, 14., c.text);
+                }
+                if !st.cfg.general.everyday.hide_eq {
+                    ui.out.wave = Some((r.center(21., 16.), music_color(st)));
+                } else {
+                    ui.p.icon(if st.music().is_some_and(|t| t.playing) { g::PAUSE } else { g::PLAY }, r, 12., c.text);
+                }
+            } else {
+                ui.p.icon(activity.glyph(), icon, if timer.is_some() || progress.is_some() { 11. } else { 15. }, c.accent);
+                let text = if let Some((time, _)) = timer {
+                    time
+                } else if let Some(p) = progress {
+                    format!("{:.0}%", p * 100.)
+                } else if activity == Download {
+                    st.live.download.as_ref().map_or_else(|| "Files".into(), |(_, _, _, rate)| format!("{:.1} M/s", *rate as f64 / 1048576.))
+                } else {
+                    label
+                };
+                r.w -= 7.;
+                ui.text(&text, r, 12., 600, c.text);
+            }
+        });
+        return;
+    }
     if matches!(now, Pill::Timer | Pill::Live(_) | Pill::Media | Pill::Agents | Pill::Idle | Pill::Next(..)) {
         let c = f.c;
         for a in st.activities().into_iter().filter(|a| a.pill() != now).take(3) {
@@ -1408,7 +1482,8 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                 f.add(0.0, |ui, _| {
                     // Along the straight part of the edge.
                     let a = ui.p.area();
-                    let line = rect(a.h / 2.0, a.h - 4.5, a.w - a.h, 2.0);
+                    let extra = companion(st, ctx).map_or(0., |(_, w, g)| w + g);
+                    let line = rect(a.h / 2.0, a.h - 4.5, (a.w - a.h - extra).max(2.), 2.0);
                     ui.p.fill(line, 1.0, c.track);
                     ui.p.fill(rect(line.x, line.y, (line.w * (t.now() / t.duration) as f32).max(2.0), line.h), 1.0, music_color(st));
                 });
@@ -1861,6 +1936,23 @@ pub fn code(ui: &mut Ui) {
 mod tests {
     fn plain() -> smooth_platform::util::SystemLook {
         smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None }
+    }
+    #[test]
+    fn two_activities_swap_and_collapse_in_private_mode() {
+        use super::*;
+        use crate::activity::Activity;
+        let mut st = State::new(Default::default(), plain());
+        let ctx = Ctx { apps: 4, monitor: 0, w: 1440., h: 900. };
+        st.track = Some(crate::state::tests::track("music", true));
+        st.timer = Some(Timer { total: 60, ends: std::time::Instant::now() + std::time::Duration::from_secs(50), paused: None, focus: false });
+        assert_eq!(companion(&st, ctx).unwrap().0, Activity::Timer);
+        st.live.selected = Some(Activity::Timer);
+        assert_eq!(companion(&st, ctx).unwrap().0, Activity::Music);
+        st.cfg.general.everyday.joined_pill = true;
+        assert!(companion(&st, ctx).is_none());
+        st.cfg.general.everyday.joined_pill = false;
+        st.cfg.alerts.privacy = true;
+        assert!(companion(&st, ctx).is_none());
     }
     #[test]
     fn show_desktop_is_a_button_without_a_panel() {

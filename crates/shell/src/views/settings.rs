@@ -1771,6 +1771,9 @@ fn studio(l: &mut List) {
 fn everyday(l: &mut List) {
     let d = &l.ui.st.cfg.general.everyday;
     l.section("Live playback");
+    l.toggle("Split Dynamic Island", "Two activities side by side on horizontal bars with swiping", !d.joined_pill, |c| c.general.everyday.joined_pill ^= true);
+    l.toggle("Liquid merge", "Stretch the glass between activities", !d.rigid_pill, |c| c.general.everyday.rigid_pill ^= true);
+    l.pick("Pill gap", "", picks!(d.pill_gap,general.everyday.pill_gap;"Normal"=>0,"Close"=>1,"Wide"=>2));
     l.toggle("Swipe through the pill", "Drag sideways or scroll. Shift-drag to move the pill.", !d.disable_swipe, |c| c.general.everyday.disable_swipe ^= true);
     l.toggle("Keep playback in front", "Prefer playing media over timers and downloads", !d.yield_media, |c| c.general.everyday.yield_media ^= true);
     l.toggle("Live equalizer", "Use audio levels while playing, including on hover", !d.hide_eq, |c| c.general.everyday.hide_eq ^= true);
@@ -1826,10 +1829,50 @@ fn desktop_tools(l: &mut List) {
     l.toggle("Smart clipboard", "Label links, colour values, code and addresses", d.categories, |c| c.general.desktop.categories ^= true);
     l.section("Widget gallery");
     l.button("Smooth Canvas", "Drag widgets to any connected screen", if st.live.canvas { "Hide" } else { "Show" }, Act::Canvas);
+    l.note("Detach keeps a widget visible when Canvas is closed. Drag to move it or right-click to open its panel.");
     for title in crate::canvas::TITLES {
         let size = if d.hidden.iter().any(|s| s == title) { 0 } else { d.sizes.get(title).copied().unwrap_or(1) };
-        let opts: Vec<_> = ["Hide", "Regular", "Wide", "Large"].into_iter().enumerate().map(|(i, name)| (name.into(), size == i as u8, Act::Flow(Widget(title.into(), i as u8)))).collect();
+        let opts: Vec<_> = ["Hide", "Regular", "Wide", "Large", "Mini"].into_iter().enumerate().map(|(i, name)| (name.into(), size == i as u8, Act::Flow(Widget(title.into(), i as u8)))).collect();
         l.choose(title, "", &opts);
+        let flags = [("Detach", d.detached.iter().any(|s| s == title)), ("Always on top", d.widget_top.iter().any(|s| s == title))];
+        let actions = flags
+            .into_iter()
+            .enumerate()
+            .map(|(i, (label, on))| {
+                (
+                    label.to_owned(),
+                    on,
+                    Act::Set(Rc::new(move |c| {
+                        let options = &mut c.general.desktop;
+                        if i == 0 {
+                            options.hidden.retain(|s| s != title);
+                        }
+                        let list = if i == 0 { &mut options.detached } else { &mut options.widget_top };
+                        if let Some(index) = list.iter().position(|s| s == title) {
+                            list.remove(index);
+                        } else {
+                            list.push(title.into());
+                        }
+                    })),
+                )
+            })
+            .collect::<Vec<_>>();
+        l.choose(&format!("{title} window"), "", &actions);
+        let tint = d.widget_tint.get(title).copied().unwrap_or_default();
+        let choices = ["Auto", "Clear", "Deep"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, label)| {
+                (
+                    label.to_owned(),
+                    tint == i as u8,
+                    Act::Set(Rc::new(move |c| {
+                        c.general.desktop.widget_tint.insert(title.into(), i as u8);
+                    })),
+                )
+            })
+            .collect::<Vec<_>>();
+        l.choose(&format!("{title} tint"), "", &choices);
     }
     l.section("Automatic focus");
     l.note("Right-click an app to assign a saved Smooth Space. Gaming and Study silence alerts while active.");
@@ -1838,6 +1881,7 @@ fn desktop_tools(l: &mut List) {
     }
     l.section("Performance");
     l.toggle("Adaptive rendering", "Reduce idle backdrop updates", d.adaptive, |c| c.general.desktop.adaptive ^= true);
+    l.toggle("Adaptive memory budget", "Target 46 MiB resident. Disable if Windows pages too often.", !d.unrestricted_ram, |c| c.general.desktop.unrestricted_ram ^= true);
     l.toggle("Memory pressure cleanup", "Release cold caches when memory runs low", d.memory, |c| c.general.desktop.memory ^= true);
     l.button("Renderer", &crate::canvas::performance(st), "Trim cache", Act::Flow(Trim));
 }

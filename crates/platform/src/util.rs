@@ -712,6 +712,36 @@ pub fn give_back() {
     }
 }
 
+/// Bound resident pages, never committed allocations. Restore the inherited policy
+/// when disabled, and never relax a stricter limit imposed by the host.
+pub fn resident_budget(enabled: bool) -> bool {
+    use windows::Win32::System::{Memory::*, Threading::GetCurrentProcess};
+    static ORIGINAL: std::sync::OnceLock<(usize, usize, u32)> = std::sync::OnceLock::new();
+    unsafe {
+        let process = GetCurrentProcess();
+        let (mut min, mut max, mut flags) = (0, 0, 0);
+        if !GetProcessWorkingSetSizeEx(process, &mut min, &mut max, &mut flags).as_bool() {
+            return false;
+        }
+        let &(floor, ceiling, policy) = ORIGINAL.get_or_init(|| (min, max, flags));
+        const LIMIT: usize = 46 * 1024 * 1024;
+        if policy & QUOTA_LIMITS_HARDWS_MAX_ENABLE.0 != 0 && ceiling <= LIMIT {
+            return true;
+        }
+        if floor >= LIMIT {
+            return false;
+        }
+        let (target, mode) = if enabled {
+            (LIMIT, QUOTA_LIMITS_HARDWS_MAX_ENABLE)
+        } else if policy & QUOTA_LIMITS_HARDWS_MAX_ENABLE.0 != 0 {
+            (ceiling, QUOTA_LIMITS_HARDWS_MAX_ENABLE)
+        } else {
+            (ceiling, QUOTA_LIMITS_HARDWS_MAX_DISABLE)
+        };
+        SetProcessWorkingSetSizeEx(process, floor, target, mode).is_ok()
+    }
+}
+
 /// Ask Windows to trim cold/unused pages from our working set once idle (zero CPU cost).
 pub fn trim_memory() {
     unsafe {

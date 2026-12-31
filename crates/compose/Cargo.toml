@@ -13,3 +13,6 @@ smooth-motion.workspace = true
 windows.workspace = true
 windows-core.workspace = true
 windows-numerics.workspace = true
+
+[build-dependencies]
+windows = { version = "=0.62.2", features = ["Win32_Graphics_Direct3D_Fxc"] }

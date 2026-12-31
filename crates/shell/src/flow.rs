@@ -167,6 +167,7 @@ impl App {
                     let d = &mut c.general.desktop;
                     d.hidden.retain(|x| x != &name);
                     if size == 0 {
+                        d.detached.retain(|x| x != &name);
                         d.hidden.push(name);
                     } else {
                         d.sizes.insert(name, size);
@@ -175,6 +176,20 @@ impl App {
             }
             Trim => self.trim_cold(),
         }
+    }
+    pub fn reclaim(&mut self) {
+        self.thin_out();
+        let budget = !self.st.cfg.general.desktop.unrestricted_ram;
+        let pressure = budget && crate::canvas::pressure();
+        if budget || self.st.cfg.general.everyday.trim {
+            let mut cache = self.st.icons.borrow_mut();
+            cache.retain(|k, v| !k.starts_with("preview:") && (!pressure || k.starts_with("tray:") || v.as_ref().is_none_or(|img| img.bgra.len() <= 64 * 1024 || std::rc::Rc::strong_count(img) > 1)));
+            if cache.capacity() > cache.len() * 3 + 128 {
+                cache.shrink_to_fit();
+            }
+        }
+        self.gfx.trim();
+        smooth_platform::util::give_back();
     }
     pub fn trim_cold(&mut self) {
         self.thin_out();

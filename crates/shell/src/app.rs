@@ -130,6 +130,7 @@ pub enum Tick {
     Settled,
     Display,
     Browse,
+    Budget,
     Trim,
     /// The second click of a double click on a tray icon did not come.
     TrayClick,
@@ -433,6 +434,9 @@ impl App {
         let _ = std::fs::create_dir_all(util::data_dir());
         let config_at = written(&file(CONFIG));
         let cfg = Config::load(&file(CONFIG));
+        if !cfg.general.desktop.unrestricted_ram {
+            util::resident_budget(true);
+        }
         let look = util::system_look();
         win::register()?;
         let host = win::host()?;
@@ -597,8 +601,12 @@ impl App {
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
+        a.after(Tick::Budget, 8000);
         a.look_at_keyboard();
         a.arrived();
+        if !a.run.hands_off {
+            crate::canvas::sync(&a.st, &a.link);
+        }
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
         }
@@ -723,7 +731,7 @@ impl App {
             l.frames = 0;
         }
 
-        if self.st.live.canvas {
+        if crate::canvas::active() {
             crate::canvas::update(&self.st);
         }
         let mut failed = false;
@@ -806,7 +814,11 @@ impl App {
             _ => None,
         };
         if let Some(ms) = measure_every(
-            self.st.cfg.general.everyday.network || matches!(self.panel(), Some(What::Settings(Page::Desktop))) || self.st.live.canvas || self.shows(Island::meter),
+            self.st.cfg.general.everyday.network
+                || matches!(self.panel(), Some(What::Settings(Page::Desktop)))
+                || crate::canvas::visible(&self.st, "Performance")
+                || crate::canvas::visible(&self.st, "Network")
+                || self.shows(Island::meter),
             widget.is_some_and(Island::meter),
             self.game,
             self.looks,
@@ -871,7 +883,7 @@ impl App {
                 },
             );
         } else if (card || self.progress()) && playing
-            || self.st.live.canvas
+            || crate::canvas::active()
             || self.st.cfg.general.everyday.download && self.st.live.download.is_some()
             || self.st.cfg.general.desktop.cycle && self.st.activities().len() > 1
             || self.st.code.is_some()
@@ -981,9 +993,9 @@ impl App {
                     disks: disks || disk,
                     disk_activity: disks || disk && self.st.cfg.bar.disk == DiskShows::Activity,
                     adapter: self.st.cfg.bar.adapter.clone(),
-                    gpu: matches!(self.panel(), Some(What::Settings(Page::Desktop))) || self.st.live.canvas || card || gpu,
+                    gpu: matches!(self.panel(), Some(What::Settings(Page::Desktop))) || crate::canvas::visible(&self.st, "Performance") || card || gpu,
                     card: self.st.cfg.bar.card.clone(),
-                    celsius: self.st.live.canvas || card || gpu && self.st.cfg.bar.gpu == GpuShows::Temperature,
+                    celsius: crate::canvas::visible(&self.st, "Performance") || card || gpu && self.st.cfg.bar.gpu == GpuShows::Temperature,
                     top: match widget {
                         Some(Island::Memory) => Some(stats::By::Memory),
                         Some(Island::Cpu) => Some(stats::By::Cpu),
@@ -1214,14 +1226,17 @@ impl App {
                     self.dirty |= topic::PILL;
                 }
             }
+            Tick::Budget => {
+                let mut delay = 15000;
+                if self.panel().is_none() && !self.st.cfg.general.desktop.unrestricted_ram && crate::canvas::pressure() {
+                    self.reclaim();
+                    delay = 45000;
+                }
+                self.after(Tick::Budget, delay);
+            }
             Tick::Trim => {
                 if self.shown.panel.is_none() {
-                    if self.st.cfg.general.everyday.trim {
-                        self.st.icons.borrow_mut().retain(|k, v| v.is_none() || !k.starts_with("preview:"));
-                    }
-                    self.thin_out();
-                    self.gfx.trim();
-                    util::give_back();
+                    self.reclaim();
                 }
             }
             Tick::TrayClick => {
@@ -2415,7 +2430,7 @@ impl App {
         if s.edge.upright() {
             return matches!(what, Pill::Live(_) | Pill::Media | Pill::Timer | Pill::Next(..) | Pill::Agents).then(|| (s.m.id, bar::pill_width(&self.st, &self.gfx.shared, s.ctx)));
         }
-        (self.st.cfg.pill.keys && what == Pill::Media).then_some((s.m.id, f.rect.w - 36.0 * (self.st.activities().len().saturating_sub(1).min(3) as f32)))
+        (self.st.cfg.pill.keys && what == Pill::Media).then_some((s.m.id, f.page.out.primary_width.unwrap_or(f.rect.w)))
     }
     /// Its keys come when the pointer rests there, not when it passes by, and go with it.
     pub fn media_keys(&mut self) {
@@ -3136,7 +3151,7 @@ impl App {
         self.soft = false;
         self.switch_cursor = None;
         self.dirty |= topic::VIEW;
-        self.later(Tick::Trim, if self.st.cfg.general.everyday.trim { 1500 } else { 5000 });
+        self.later(Tick::Trim, if self.st.cfg.general.everyday.trim || !self.st.cfg.general.desktop.unrestricted_ram { 1500 } else { 5000 });
         if back {
             self.hand_back();
         }
@@ -3784,6 +3799,9 @@ impl App {
         if was == now {
             return;
         }
+        if now.general.desktop.unrestricted_ram != was.general.desktop.unrestricted_ram {
+            util::resident_budget(!now.general.desktop.unrestricted_ram);
+        }
         if !now.general.everyday.shelf {
             self.st.live.daily.shelf.clear();
         }
@@ -3799,8 +3817,8 @@ impl App {
         if !now.general.everyday.summary {
             self.st.live.daily.missed.clear();
         }
-        if self.st.live.canvas && was.general.desktop != now.general.desktop {
-            crate::canvas::configure(&self.st);
+        if !self.run.hands_off && was.general.desktop != now.general.desktop {
+            crate::canvas::sync(&self.st, &self.link);
         }
         if self.st.in_use.shared && now.alerts.quiet_shared && !was.alerts.quiet_shared {
             self.st.live.preview = None;
@@ -4046,9 +4064,7 @@ impl App {
     }
 
     pub fn quit(&mut self) {
-        if self.st.live.canvas {
-            self.st.live.canvas = crate::canvas::toggle(&self.link);
-        }
+        crate::canvas::close();
         self.quit = true;
     }
     fn leave(&mut self) {

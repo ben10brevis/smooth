@@ -420,17 +420,14 @@ impl Glass {
         if self.liquid.visual.IsVisible().unwrap_or(false) && *self.last_liquid.borrow() == Some(key) {
             return Ok(true);
         }
-        if let Some(res) = engine.render_rect_with((s.rect.x, s.rect.y), (w, h), s.radius, dark, params, |px| {
-            self.liquid.paint(w as f32, h as f32, 1.0, |p| px.draw(p))?;
+        if engine.paint_glass(&self.liquid, (s.rect.x, s.rect.y), (w, h), s.radius, dark, params)? {
             self.liquid.stretch()?;
             self.liquid.visual.SetIsVisible(true)?;
             let _ = self.backdrop.SetIsVisible(false);
             let _ = self.rim.SetIsVisible(false);
-            self.tint.SetOpacity(0.08)?;
+            self.tint.SetOpacity(if params.split[2] > 0. { 0. } else { 0.08 })?;
             *self.last_liquid.borrow_mut() = Some(key);
-            Ok::<_, windows::core::Error>(true)
-        }) {
-            res
+            Ok(true)
         } else {
             self.clear_liquid()?;
             Ok(false)

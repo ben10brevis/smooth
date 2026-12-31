@@ -227,6 +227,7 @@ pub struct Overlay {
     feeler: SpriteVisual,
     /// One piece of glass from side to side, under the islands.
     joins: Vec<Glass>,
+    seam: Seam,
     idle_saving: bool,
     adaptive: bool,
     band: Option<Glass>,
@@ -335,6 +336,7 @@ impl Overlay {
             _target: target,
             feeler,
             joins: vec![],
+            seam: Seam::default(),
             idle_saving: false,
             adaptive: false,
             band: None,
@@ -467,6 +469,7 @@ impl Overlay {
         self.liquid_dark = st.pal.dark;
         let accent = st.live.tint.unwrap_or(st.accent);
         self.liquid_params = smooth_compose::liquid::GlassParams {
+            split: [0.; 4],
             material: crate::flow::material(st, self.m.id),
             curved: st.cfg.general.everyday.lens,
             context: st.cfg.general.everyday.contrast,
@@ -700,6 +703,7 @@ impl Overlay {
 
     /// Bring everything on this screen in line with the state.
     pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {
+        self.seam.animate = !motion.reduced && !st.cfg.general.everyday.rigid_pill;
         let sh = self.gfx.shared.clone();
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
@@ -1627,6 +1631,11 @@ impl Overlay {
         }
         if self.side != Side::Gone && !self.kept_off {
             if let Some(eng) = &self.liquid {
+                let companion = self.bar.iter().find(|(i, s)| *i == Island::Pill && matches!(s.what, What::Island(_))).and_then(|(_, s)| s.page.out.companion);
+                let split = self.seam.sample(now, companion, self.scale);
+                if self.seam.start.is_some() {
+                    schedule(&mut next, Some(now + self.glass_interval));
+                }
                 let idle = self.adaptive
                     && next.is_none()
                     && self.pop.is_none()
@@ -1681,6 +1690,9 @@ impl Overlay {
                                 params.edge_rim = 1.45;
                             }
                             _ => {}
+                        }
+                        if *island == Island::Pill && matches!(s.what, What::Island(_)) {
+                            params.split = split;
                         }
                         finish(&s.what, &mut params);
                         let _ = s.glass.update_liquid(eng, dark, params);
@@ -1814,9 +1826,54 @@ fn pixels(r: Rect, scale: f32, (x, y): (i32, i32)) -> Option<[i16; 4]> {
     Some([at(x, r.x)?, at(y, r.y)?, at(x, r.right())?, at(y, r.bottom())?])
 }
 
+#[derive(Default)]
+struct Seam {
+    animate: bool,
+    start: Option<Instant>,
+    from: f32,
+    level: f32,
+    target: bool,
+    size: (f32, f32),
+}
+impl Seam {
+    fn sample(&mut self, now: Instant, next: Option<(f32, f32)>, scale: f32) -> [f32; 4] {
+        if let Some(size) = next {
+            self.size = size;
+        }
+        if self.target != next.is_some() {
+            self.target = next.is_some();
+            self.start = Some(now);
+            self.from = self.level;
+        }
+        let goal = if self.target { 1. } else { 0. };
+        let t = if self.animate { self.start.map_or(1., |at| (now.saturating_duration_since(at).as_secs_f32() / 0.26).min(1.)) } else { 1. };
+        self.level = self.from + (goal - self.from) * t * t * (3. - 2. * t);
+        if t >= 1. {
+            self.start = None;
+            self.level = goal;
+        }
+        [self.size.0 * scale, self.size.1 * scale, self.level, 0.]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn seam_reverses_without_jumping_and_honours_reduced_motion() {
+        let mut s = Seam { animate: true, ..Default::default() };
+        let start = Instant::now();
+        let side = Some((80., 10.));
+        assert_eq!(s.sample(start, side, 1.5), [120., 15., 0., 0.]);
+        let mid = start + Duration::from_millis(130);
+        let level = s.sample(mid, side, 1.5)[2];
+        assert!((level - 0.5).abs() < 0.01);
+        assert_eq!(s.sample(mid, None, 1.5)[2], level);
+        assert_eq!(s.sample(mid + Duration::from_secs(1), None, 1.5)[2], 0.);
+        s.animate = false;
+        assert_eq!(s.sample(mid, side, 1.)[2], 1.);
+        assert!(s.start.is_none());
+    }
     #[test]
     fn an_icon_has_a_place_on_the_desktop() {
         let icon = rect(300.0, 20.0, 24.0, 24.0);

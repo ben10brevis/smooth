@@ -3,191 +3,17 @@
 //! and renders real-time squircle SDF refraction, RGB chromatic dispersion, Gaussian blur, and directional specular caustics.
 
 use std::cell::{Cell, RefCell};
-use std::sync::OnceLock;
+
 use windows::core::*;
-use windows::Win32::Foundation::{FreeLibrary, HMODULE, RECT};
-use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
+use windows::Win32::Foundation::{HMODULE, RECT};
+
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 
-const SHADER_SRC: &str = r#"
-cbuffer Params : register(b0) {
-    float4 uRect;    // xy = origin in desktop capture (px), zw = glass size (px)
-    float4 uScreen;  // xy = capture texture size (px), z = cornerRadius (px), w = dark (1.0 = dark, 0.0 = light)
-    float4 uGlass;   // x = refraction (px), y = chromaticSplit (px), z = blur (px), w = rimStrength
-    float4 uTint;    // material density, bevel width, accent mix, underlay opacity
-    float4 uBackdrop; // local brightness adaptation
-    float4 uAccent;
-    float4 uPointer;
-};
-
-Texture2D<float4> gDesktop : register(t0);
-SamplerState      gLinear  : register(s0);
-
-struct VSOut {
-    float4 pos : SV_Position;
-    float2 uv  : TEXCOORD0;
-};
-
-VSOut VSMain(uint id : SV_VertexID) {
-    float2 t = float2((id << 1) & 2, id & 2);
-    VSOut o;
-    o.pos = float4(t * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
-    o.uv  = t;
-    return o;
-}
-
-// Continuous-corner squircle SDF
-float sdRoundRect(float2 p, float2 b, float r) {
-    float k = saturate((min(b.x, b.y) / max(r, 0.01) - 1.0) / 0.4);
-    if (k > 0.001 && r > 0.5) {
-        float R = r * (1.0 + 0.4 * k);
-        float n = 2.0 + 0.96 * k;
-        float2 q = abs(p) - b + R;
-        float d1 = max(q.x, q.y);
-        [branch] if (min(q.x, q.y) > 0.0) d1 = pow(pow(abs(q.x), n) + pow(abs(q.y), n), 1.0 / n);
-        return d1 - R;
-    }
-    float2 d = abs(p) - b + r;
-    return min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - r;
-}
-
-float Lum(float3 c) { return dot(c, float3(0.3, 0.59, 0.11)); }
-float3 SetLum(float3 c, float l) {
-    c += l - Lum(c);
-    float n = min(c.r, min(c.g, c.b));
-    float x = max(c.r, max(c.g, c.b));
-    if (n < 0.0) c = l + (c - l) * l / max(l - n, 1e-4);
-    if (x > 1.0) c = l + (c - l) * (1.0 - l) / max(x - l, 1e-4);
-    return c;
-}
-
-float Cdf(float z) {
-    float t = 1.0 / (1.0 + 0.2316419 * abs(z));
-    float q = 0.3989423 * exp(-0.5 * z * z) * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
-    return z > 0.0 ? 1.0 - q : q;
-}
-
-float Inner(float2 p, float2 h, float r, float2 off, float spread, float blur) {
-    float2 b = h - spread;
-    return Cdf(sdRoundRect(p - off, b, max(r - spread, 0.0)) / max(blur * 0.5, 0.05));
-}
-
-// Measured macOS 27 Dock / Liquid Glass fill (from BubuOS MIT shader)
-float3 MacGlassFill(float3 c, float dark) {
-    float l0 = Lum(c);
-    float3 day = saturate(l0 * 0.726 + 0.160 + (c - l0) * 1.25);
-    float3 night = lerp(c, SetLum(c, 0.271), 0.5);
-    night = lerp(night, max(night + 0.102 - 1.0, 0.0), 0.1);
-    night = max(night, 0.08);
-    return lerp(day, night, dark);
-}
-
-float3 SampleBlur(float2 uv, float radiusPx, float2 invScreen) {
-    if (radiusPx < 0.5) return gDesktop.SampleLevel(gLinear, saturate(uv), 0).rgb;
-    // Equal-area disk samples weighted by a Gaussian, truncated at 2.4 sigma.
-    static const float GOLDEN_ANGLE = 2.39996323;
-    float spread = radiusPx * 2.1;
-    float3 acc = gDesktop.SampleLevel(gLinear, saturate(uv), 0).rgb;
-    float wsum = 1.0;
-    [unroll] for (int k = 1; k <= 35; k++) {
-        float t = (float(k) + 0.5) / 36.0;
-        float r = sqrt(t);
-        float ang = float(k) * GOLDEN_ANGLE;
-        float2 dir = float2(cos(ang), sin(ang));
-        float w = exp(-2.88 * t);
-        float2 o = dir * (r * spread) * invScreen;
-        acc += gDesktop.SampleLevel(gLinear, saturate(uv + o), 0).rgb * w;
-        wsum += w;
-    }
-    return acc / wsum;
-}
-
-float4 PSMain(VSOut i) : SV_Target {
-    float2 size = uRect.zw;
-    float2 halfSize = size * 0.5;
-    float2 p = i.uv * size - halfSize;
-    float r = min(uScreen.z, min(halfSize.x, halfSize.y));
-    float sd = sdRoundRect(p, halfSize, r);
-    if (sd > 0.75) return float4(0, 0, 0, 0);
-
-    float aa = saturate(0.5 - sd);
-    float edgeDist = max(-sd, 0.0);
-
-    float nx = sdRoundRect(p + float2(1.0, 0.0), halfSize, r) - sdRoundRect(p - float2(1.0, 0.0), halfSize, r);
-    float ny = sdRoundRect(p + float2(0.0, 1.0), halfSize, r) - sdRoundRect(p - float2(0.0, 1.0), halfSize, r);
-    float2 nrm = normalize(float2(nx, ny) + 1e-5);
-
-    float2 invScreen = 1.0 / max(uScreen.xy, float2(1.0, 1.0));
-    float2 baseUv = (uRect.xy + i.uv * size) * invScreen;
-
-    // Thick 3D water-bevel / glass meniscus (matches iOS-27 raised glass cards)
-    float bevelW = clamp(min(halfSize.x, halfSize.y) * 0.24, 10.0, 22.0) * uTint.y;
-    float bevelT = saturate(1.0 - edgeDist / bevelW);
-    float lens = pow(bevelT, 2.1);
-    float curve=fmod(uAccent.w,2.0);
-    lens*=1.+curve*bevelT*(1.-bevelT)*1.45;
-    float2 off = nrm * (uGlass.x * lens) * invScreen;
-    float2 ca  = nrm * (uGlass.y * 0.45 * lens) * invScreen;
-
-    // Reuse the same Gaussian sample across channels away from the bevel.
-    float3 refr = SampleBlur(baseUv + off, uGlass.z, invScreen);
-    [branch] if (uGlass.y * lens > 0.18) {
-        refr.r = SampleBlur(baseUv + off + ca, uGlass.z, invScreen).r;
-        refr.b = SampleBlur(baseUv + off - ca, uGlass.z, invScreen).b;
-    }
-
-    // In either theme, measure the amount of light competing with the ink.
-    float dark = uScreen.w;
-    float risk = lerp(1.0 - Lum(refr), Lum(refr), dark);
-    float3 base = lerp(float3(0.94,0.96,1.0), float3(0.035,0.056,0.105), dark);
-    base = lerp(base, uAccent.rgb, uTint.z * 0.36);
-    float m=uBackdrop.y;
-    if(m>0.5){
-        float3 hue=m<1.5?float3(.20,.65,.96):m<2.5?float3(.32,.32,.38):m<3.5?float3(.96,.76,.68):m<4.5?float3(.11,.20,.63):m<5.5?lerp(float3(.08,.76,.72),float3(.64,.26,.98),saturate(baseUv.x+baseUv.y*.4)):float3(.025,.025,.04);
-        base=lerp(base,hue,.18);
-        if(m>5.5) base*=lerp(.95,.52,dark);
-    }
-    float density = saturate(uTint.w + (m==2 || m==6 ? .08 : 0));
-    density += (1.0 - density) * uBackdrop.x * smoothstep(0.14,0.96,risk) * 0.36;
-    [branch] if(uAccent.w>=2.0 && uTint.w>0.){
-        float3 detail=gDesktop.SampleLevel(gLinear,baseUv,0).rgb;
-        float clutter=smoothstep(.04,.38,abs(Lum(detail)-Lum(refr)));
-        density+=(1.-density)*clutter*.48;
-    }
-    float3 underlay = lerp(refr, base, density);
-    float3 glass = lerp(underlay, MacGlassFill(base, dark), uTint.x);
-    // Constrain the brightest channel, including saturated application colours.
-    // Preserve hue by scaling all channels together. Leave the rim luminous.
-    float3 inkRisk = lerp(1.0 - glass, glass, dark);
-    float peak = max(inkRisk.r,max(inkRisk.g,inkRisk.b));
-    float ceiling = lerp(0.28,0.31,dark) + 0.12 * lens;
-    inkRisk *= min(1.0, ceiling / max(peak,0.001));
-    glass = lerp(1.0 - inkRisk,inkRisk,dark);
-
-    float day = 1.0 - dark;
-    float kitInner =
-        0.086 * (Inner(p, halfSize, r, float2(0.0, -16.0), -16.0, 16.0) + Inner(p, halfSize, r, float2(0.0, 16.0), -16.0, 16.0))
-        + lerp(0.502, 0.86, day) * (Inner(p, halfSize, r, float2(0.0, -2.5), -2.5, 1.5) + Inner(p, halfSize, r, float2(0.0, 2.5), -2.5, 1.5));
-    float diagTop = saturate(dot(nrm, normalize(float2(-0.7, -0.7))) * 0.5 + 0.5);
-    float diagBot = saturate(dot(nrm, normalize(float2(0.7, 0.7))) * 0.5 + 0.5);
-    float spec = exp(-abs(edgeDist - 1.1) * 1.15) * (0.08 + 0.24 * pow(diagTop, 2.0) + 0.10 * pow(diagBot, 2.0));
-    float hairline = smoothstep(-1.5, -0.1, sd) * 0.22;
-    float2 delta = uRect.xy + i.uv * size - uPointer.xy;
-    spec += uPointer.z * 0.23 * exp(-dot(delta, delta) / 12500.0) * exp(-edgeDist * 0.26);
-    // A restrained cool spectral reflection follows the bevel, even over a plain desktop.
-    float3 sheen = lerp(float3(0.12,0.58,1.0),float3(0.65,0.28,1.0),diagBot);
-    glass += curve*sheen*.06*bevelT*diagTop*uGlass.w;
-    glass += sheen * saturate(uGlass.y / 6.0) * lens * (0.025 + 0.075 * dark) * uGlass.w;
-    hairline*=1.+uBackdrop.z*(risk-.35);glass*=1.-uBackdrop.w*.085*smoothstep(-14.,-2.,sd);glass += (kitInner * 0.39 + spec + hairline * 0.65) * uGlass.w;
-
-    glass = saturate(glass);
-    return float4(glass * aa, aa);
-}
-"#;
+const VS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/glass.vs"));
+const PS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/glass.ps"));
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GlassParams {
@@ -197,6 +23,7 @@ pub struct GlassParams {
     pub blur: f32,
     pub thickness: f32,
     pub adaptive: f32,
+    pub split: [f32; 4],
     pub pointer: [f32; 4],
     pub accent: [f32; 4],
     pub tint: f32,
@@ -225,6 +52,7 @@ impl Default for GlassParams {
             adaptive_backdrop: true,
             thickness: 1.0,
             adaptive: 0.0,
+            split: [0.; 4],
             pointer: [0.; 4],
             accent: [0.; 4],
             tint: 0.132,
@@ -242,6 +70,7 @@ struct ShaderParams {
     backdrop: [f32; 4],
     accent: [f32; 4],
     pointer: [f32; 4],
+    split: [f32; 4],
 }
 
 struct TargetCache {
@@ -340,7 +169,7 @@ impl LiquidEngine {
 
     fn pipeline(device: ID3D11Device, ctx: ID3D11DeviceContext, output: Option<IDXGIOutput1>, dupl: Option<IDXGIOutputDuplication>, monitor_origin: (i32, i32)) -> Option<Self> {
         unsafe {
-            let (vs_bytes, ps_bytes) = compiled_shaders()?;
+            let (vs_bytes, ps_bytes) = (VS, PS);
             let mut vs = None;
             device.CreateVertexShader(vs_bytes, None, Some(&mut vs)).ok()?;
             let mut ps = None;
@@ -476,6 +305,35 @@ impl LiquidEngine {
     /// Render a single glass rectangle at `(x, y, w, h)` in monitor-local physical pixels,
     /// borrowing the mapped staging texture only for the duration of the callback.
     pub fn render_rect_with<R>(&self, (x, y): (f32, f32), (w, h): (u32, u32), radius: f32, dark: bool, p: GlassParams, consume: impl FnOnce(&GlassFrame) -> R) -> Option<R> {
+        self.band((x, y), (w, h), radius, dark, p, (0, h), consume)
+    }
+
+    // Retain full-resolution desktop coordinates and normals. Reuse one small render
+    // target, staging texture and upload band instead of three panel-sized copies.
+    pub(crate) fn paint_glass(&self, layer: &crate::Layer, origin: (f32, f32), (w, h): (u32, u32), radius: f32, dark: bool, p: GlassParams) -> Result<bool> {
+        let height = h.min((192 * 1024 / w.max(1)).max(32));
+        if height == 0 || w == 0 {
+            return Ok(false);
+        }
+        let mut complete = true;
+        layer.paint(w as f32, h as f32, 1., |painter| {
+            for y in (0..h).step_by(height as usize) {
+                if self
+                    .band(origin, (w, h), radius, dark, p, (y, height), |px| {
+                        painter.inner(smooth_shapes::rect(0., y as f32, w as f32, height as f32), |part| px.draw(part));
+                    })
+                    .is_none()
+                {
+                    complete = false;
+                    break;
+                }
+            }
+        })?;
+        Ok(complete)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn band<R>(&self, (x, y): (f32, f32), (w, h): (u32, u32), radius: f32, dark: bool, p: GlassParams, (row, rows): (u32, u32), consume: impl FnOnce(&GlassFrame) -> R) -> Option<R> {
         if w == 0 || h == 0 {
             return None;
         }
@@ -483,11 +341,11 @@ impl LiquidEngine {
         let (_, srv, sw, sh) = desktop.as_ref()?;
         unsafe {
             let mut cache = self.target.borrow_mut();
-            let rebuild = cache.as_ref().is_none_or(|c| c.w != w || c.h != h);
+            let rebuild = cache.as_ref().is_none_or(|c| c.w != w || c.h != rows);
             if rebuild {
                 let rt_desc = D3D11_TEXTURE2D_DESC {
                     Width: w,
-                    Height: h,
+                    Height: rows,
                     MipLevels: 1,
                     ArraySize: 1,
                     Format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -506,7 +364,7 @@ impl LiquidEngine {
                 let st_desc = D3D11_TEXTURE2D_DESC { Usage: D3D11_USAGE_STAGING, BindFlags: 0, CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32, ..rt_desc };
                 let mut staging = None;
                 self.device.CreateTexture2D(&st_desc, None, Some(&mut staging)).ok()?;
-                *cache = Some(TargetCache { w, h, rt_tex, rtv, staging: staging? });
+                *cache = Some(TargetCache { w, h: rows, rt_tex, rtv, staging: staging? });
                 if u64::from(w) * u64::from(h) >= 256 * 1024 {
                     self.large_target.set(true);
                 }
@@ -519,6 +377,7 @@ impl LiquidEngine {
                 glass: [p.refraction, p.chroma, p.blur, p.edge_rim],
                 accent: [p.accent[0], p.accent[1], p.accent[2], (p.curved as u8 + 2 * p.context as u8) as f32],
                 pointer: p.pointer,
+                split: p.split,
                 tint: [p.tint, p.thickness, p.adaptive, p.underlay],
                 backdrop: [if p.adaptive_backdrop { 1. } else { 0. }, p.material as f32, p.borders as u8 as f32, p.depth as u8 as f32],
             };
@@ -527,7 +386,7 @@ impl LiquidEngine {
             std::ptr::copy_nonoverlapping(&params, mapped.pData.cast(), 1);
             self.ctx.Unmap(&self.cbuf, 0);
 
-            let vp = D3D11_VIEWPORT { TopLeftX: 0.0, TopLeftY: 0.0, Width: w as f32, Height: h as f32, MinDepth: 0.0, MaxDepth: 1.0 };
+            let vp = D3D11_VIEWPORT { TopLeftX: 0.0, TopLeftY: -(row as f32), Width: w as f32, Height: h as f32, MinDepth: 0.0, MaxDepth: 1.0 };
             self.ctx.RSSetViewports(Some(&[vp]));
             self.ctx.OMSetRenderTargets(Some(&[Some(c.rtv.clone())]), None);
             self.ctx.ClearRenderTargetView(&c.rtv, &[0.0, 0.0, 0.0, 0.0]);
@@ -603,40 +462,33 @@ fn backdrop_preserves_contrast_on_light_dark_and_striped_desktops() {
 }
 
 #[test]
+fn glass_neck_separates_and_bands_match_the_full_frame() {
+    let engine = test_engine(&vec![0xff887766; 96 * 96]);
+    let draw = |progress: f32| {
+        let p = GlassParams { split: [60., 10., progress, 0.], ..Default::default() };
+        let full = engine.render_rect_with((0., 0.), (180, 44), 22., true, p, |frame| frame.rows().flatten().copied().collect::<Vec<_>>()).unwrap();
+        let mut strips = Vec::new();
+        for y in (0..44).step_by(13) {
+            engine
+                .band((0., 0.), (180, 44), 22., true, p, (y, 13), |frame| {
+                    for row in frame.rows().take((44 - y) as usize) {
+                        strips.extend_from_slice(row);
+                    }
+                })
+                .unwrap();
+        }
+        assert!(full.iter().zip(&strips).all(|(a, b)| a.abs_diff(*b) <= 1));
+        assert_eq!(full[(22 * 180 + 151) * 4 + 3], 255);
+        full[(22 * 180 + 115) * 4 + 3]
+    };
+    assert_eq!(draw(0.), 255);
+    assert_eq!(draw(1.), 0);
+    assert_eq!(draw(0.45), 255);
+}
+#[test]
 fn layered_material_compiles_for_d3d11() {
-    assert_eq!(std::mem::size_of::<ShaderParams>(), 7 * 16);
-    assert!(compiled_shaders().is_some());
-}
-
-fn compiled_shaders() -> Option<&'static (Vec<u8>, Vec<u8>)> {
-    static CACHE: OnceLock<Option<(Vec<u8>, Vec<u8>)>> = OnceLock::new();
-    CACHE
-        .get_or_init(|| unsafe {
-            let vs_blob = compile_shader(SHADER_SRC, "VSMain", "vs_5_0")?;
-            let ps_blob = compile_shader(SHADER_SRC, "PSMain", "ps_5_0")?;
-            let vs = std::slice::from_raw_parts(vs_blob.GetBufferPointer().cast(), vs_blob.GetBufferSize()).to_vec();
-            let ps = std::slice::from_raw_parts(ps_blob.GetBufferPointer().cast(), ps_blob.GetBufferSize()).to_vec();
-            drop(vs_blob);
-            drop(ps_blob);
-            // Unload d3dcompiler_47.dll (~4.5 MB) once bytecode is compiled.
-            if let Ok(h) = GetModuleHandleW(w!("d3dcompiler_47.dll")) {
-                let _ = FreeLibrary(h);
-            }
-            Some((vs, ps))
-        })
-        .as_ref()
-}
-
-unsafe fn compile_shader(src: &str, entry: &str, target: &str) -> Option<ID3DBlob> {
-    let entry_c = std::ffi::CString::new(entry).ok()?;
-    let target_c = std::ffi::CString::new(target).ok()?;
-    let mut blob = None;
-    let mut err = None;
-    let res = D3DCompile(src.as_ptr().cast(), src.len(), None, None, None, PCSTR(entry_c.as_ptr().cast()), PCSTR(target_c.as_ptr().cast()), 0, 0, &mut blob, Some(&mut err));
-    if res.is_err() {
-        return None;
-    }
-    blob
+    assert_eq!(std::mem::size_of::<ShaderParams>(), 8 * 16);
+    assert!(VS.starts_with(b"DXBC") && PS.starts_with(b"DXBC"));
 }
 
 #[test]
@@ -656,7 +508,7 @@ fn glass_memory_profile() {
             println!("RAM {phase} {} {} {}", m.WorkingSetSize, m.PrivateUsage, m.PeakWorkingSetSize);
         };
         let draw = |layer: &crate::Layer, w: u32, h: u32| {
-            engine.render_rect_with((0., 0.), (w, h), 28., true, GlassParams::default(), |px| layer.paint(w as f32, h as f32, 1., |p| px.draw(p))).unwrap().unwrap();
+            assert!(engine.paint_glass(layer, (0., 0.), (w, h), 28., true, GlassParams::default()).unwrap());
         };
         let bar = gfx.layer().unwrap();
         draw(&bar, 484, 64);

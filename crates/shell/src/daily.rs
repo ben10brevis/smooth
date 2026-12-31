@@ -162,11 +162,9 @@ impl App {
                     let t = self.st.todos.remove(i);
                     self.st.todos.insert(0, t);
                     self.todos_changed();
-                    if !self.st.live.canvas {
-                        self.st.live.canvas = crate::canvas::toggle(&self.link);
-                    }
+                    self.st.live.canvas = true;
                     self.set(|c| c.general.desktop.hidden.retain(|s| s != "Sticky notes"));
-                    crate::canvas::configure(&self.st);
+                    crate::canvas::sync(&self.st, &self.link);
                 }
             }
             Reminder(title, start) => {

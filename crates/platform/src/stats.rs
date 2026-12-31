@@ -201,7 +201,19 @@ impl Sampler {
         self.process_total = total;
         self.top_at = Some(now);
         let gpu = |all: &[Instance]| self.cards.program(&all.iter().map(|i| i.pid).collect::<Vec<_>>());
-        smooth_core::stats::top(&samples, windows, n, by, gpu)
+        if by != By::Memory || n == 0 {
+            return smooth_core::stats::top(&samples, windows, n, by, gpu);
+        }
+        // Keep our own process distinct even when Smooth was started by a terminal.
+        let me = std::process::id();
+        let mut roots = windows.clone();
+        roots.insert(me);
+        let mut rows = smooth_core::stats::top(&samples, &roots, usize::MAX, by, gpu);
+        if let Some(index) = rows.iter().position(|p| p.all.iter().any(|i| i.pid == me)) {
+            rows[..=index].rotate_right(1);
+        }
+        rows.truncate(n);
+        rows
     }
     /// All of them at once, also those that cannot be opened: a third of them on a normal computer.
     fn processes(&mut self) -> Vec<Entry> {
@@ -376,6 +388,7 @@ mod tests {
         // Windows counts in steps of up to 16 ms, so over a shorter time the sum would say anything.
         std::thread::sleep(std::time::Duration::from_millis(300));
         let me = std::process::id();
+        assert!(s.top(1, By::Memory, &HashSet::new())[0].all.iter().any(|i| i.pid == me));
         let all = s.top(usize::MAX, By::Memory, &[me].into());
         let own = all.iter().find(|p| p.all.iter().any(|i| i.pid == me)).unwrap();
         assert!(own.window && own.memory > 100_000 && own.exe.starts_with(&std::env::current_exe().unwrap().to_string_lossy()[..3]), "{own:?}");

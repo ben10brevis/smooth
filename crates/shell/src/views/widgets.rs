@@ -275,11 +275,15 @@ fn top(ui: &mut Ui, mut a: Rect, by: By) {
     a.cut_top(6.0);
     for p in st.top.iter().take(TOP.min((a.h / 38.0) as usize)) {
         let mut r = a.cut_top(38.0);
-        let name = st.app_name(&p.exe);
-        let act = super::menu::program(p);
+        let own = by == By::Memory && p.all.iter().any(|i| i.pid == std::process::id());
+        let name = if own { "Smooth".to_owned() } else { st.app_name(&p.exe) };
+        let act = if own { None } else { super::menu::program(p) };
         ui.picture(&IconRef::App(p.exe.clone()), r.cut_left(26.0).center(24.0, 24.0));
         let all = rect(a.x - 8.0, r.y, a.w + 16.0, r.h);
         r.cut_left(10.0);
+        if own {
+            ui.p.icon(g::PIN, r.cut_right(22.), 12., c.accent);
+        }
         let says = match by {
             By::Memory => bytes(p.memory),
             By::Cpu => share(p.cpu),
