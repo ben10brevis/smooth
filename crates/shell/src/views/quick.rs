@@ -683,7 +683,11 @@ fn main(ui: &mut Ui, mut a: Rect) {
     if let Some(b) = &st.battery {
         ui.p.icon(battery_glyph(b), foot.cut_left(24.0), 18.0, battery_color(b, &c, c.text));
         foot.cut_left(6.0);
-        let left = b.minutes.map(|m| format!(" · {}", smooth_core::i18n::span(m as i64 * 60))).unwrap_or_default();
+        let left = if let Some(m) = crate::daily::minutes(st).filter(|_| st.cfg.general.everyday.battery) {
+            format!(" · ~{m} min to full")
+        } else {
+            b.minutes.map(|m| format!(" · {}", smooth_core::i18n::span(m as i64 * 60))).unwrap_or_default()
+        };
         let text = smooth_core::i18n::percent(b.percent) + &left;
         let w = ui.p.measure(&text, 12.5, 400) + 2.0;
         ui.text(&text, foot.cut_left(w), 12.5, 400, c.dim);

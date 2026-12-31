@@ -403,6 +403,8 @@ fn percent<'a, D: serde::Deserializer<'a>>(d: D) -> Result<f32, D::Error> {
 #[serde(default)]
 pub struct General {
     pub desktop: DesktopOptions,
+    #[serde(default)]
+    pub everyday: Everyday,
     /// `auto`, or the code of one of the languages in `i18n`.
     pub language: String,
     pub name: String,
@@ -1253,6 +1255,7 @@ impl Default for General {
     fn default() -> Self {
         Self {
             desktop: DesktopOptions::default(),
+            everyday: Default::default(),
             language: crate::i18n::AUTO.into(),
             name: String::new(),
             size: 100.0,
@@ -1719,6 +1722,44 @@ impl Config {
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         crate::store::write_atomic(path, self.text()?.as_bytes())
     }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Everyday {
+    pub clock: u8,
+    pub yield_media: bool,
+    pub hide_eq: bool,
+    pub disable_swipe: bool,
+    pub eq_pos: u8,
+    pub eq_style: u8,
+    pub eq_size: u8,
+    pub eq_color: u8,
+    pub eq_gain: u8,
+    pub eq_speed: u8,
+    pub shelf: bool,
+    pub notes: bool,
+    pub actions: bool,
+    pub remind: bool,
+    pub search: bool,
+    pub download: bool,
+    pub meeting: bool,
+    pub devices: bool,
+    pub battery: bool,
+    pub summary: bool,
+    pub volume: bool,
+    pub recent: bool,
+    pub restore: bool,
+    pub network: bool,
+    pub latency: bool,
+    pub lens: bool,
+    pub morph: bool,
+    pub contrast: bool,
+    pub idle: bool,
+    pub trim: bool,
+    pub double: u8,
+    pub threshold: u8,
+    pub pinned: Vec<String>,
 }
 
 #[cfg(test)]

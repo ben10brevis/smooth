@@ -645,7 +645,7 @@ impl Page {
             Some((r, c)) => {
                 let r = px(r, k);
                 match &mut self.wave {
-                    Some((at, col, w)) if *at == r => {
+                    Some((at, col, w)) if *at == r && w.style == cx.st.cfg.general.everyday.eq_style => {
                         if *col != c {
                             *col = c;
                             w.color(cx.gfx, c)?;
@@ -655,7 +655,8 @@ impl Page {
                         if let Some(w) = self.wave.take() {
                             self.part_out(cx, w.2.visual.cast()?, soft)?;
                         }
-                        let w = Wave::new(cx.gfx, r, c)?;
+                        let w = Wave::new(cx.gfx, r, c, cx.st.cfg.general.everyday.eq_style)?;
+                        w.set(&cx.st.levels, Duration::from_millis(30))?;
                         if soft {
                             fade(&w.visual, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
                         }
@@ -1240,6 +1241,9 @@ impl Surface {
             change = views::Change::Page;
         }
         let direction = match (&self.what, what) {
+            (What::Island(smooth_core::config::Island::Pill), What::Island(smooth_core::config::Island::Pill)) => {
+                cx.st.live.swipe.filter(|(at, _)| at.elapsed() < Duration::from_millis(140)).map_or(0., |(_, dir)| dir)
+            }
             (What::Quick(crate::state::Quick::Main), What::Quick(_)) => 1.,
             (What::Quick(_), What::Quick(crate::state::Quick::Main)) => -1.,
             (What::Settings(a), What::Settings(b)) if a != b => {

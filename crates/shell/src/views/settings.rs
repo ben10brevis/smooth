@@ -25,6 +25,7 @@ fn page(p: Page) -> (char, &'static str) {
     match p {
         Page::General => (g::SETTINGS, tr("General")),
         Page::Studio => (g::BRUSH, "Glass Studio"),
+        Page::Everyday => (g::CLOCK, "Everyday"),
         Page::Desktop => (g::ISLANDS, "Desktop tools"),
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::BAR, tr("Bar")),
@@ -358,6 +359,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "tools.settings",
         ],
         Page::Studio => &["look.studio"],
+        Page::Everyday => &["general.everyday"],
         Page::Desktop => &["general.desktop"],
         Page::Look => &[
             "look.theme",
@@ -540,6 +542,7 @@ fn page_rows(l: &mut List, p: Page) {
         Page::General => general(l),
         Page::Studio => studio(l),
         Page::Desktop => desktop_tools(l),
+        Page::Everyday => everyday(l),
         Page::Look => look(l),
         Page::Bar => bar(l),
         Page::Islands => islands(l),
@@ -949,7 +952,8 @@ fn islands(l: &mut List) {
     if clock && cfg.status.date != DateShows::Off {
         l.toggle(tr("Date below the time"), "", cfg.status.two_lines, |c| c.status.two_lines ^= true);
     }
-    l.pick(tr("A click on the clock opens"), "", picks!(cfg.status.calendar, status.calendar; tr("Home") => false, tr("Calendar") => true));
+    let current = crate::daily::clock_choice(l.ui.st);
+    l.select(tr("A click on the clock opens"), "Right-click for all destinations", crate::daily::clock_action(current).0, 115., Menu::ClockDefault);
     if cfg.weather.town.is_some() {
         symbol(l, tr("Weather"), Symbol::Weather);
     }
@@ -1763,6 +1767,45 @@ fn studio(l: &mut List) {
     l.button("Save appearance", "Rename Current.smooththeme before saving another", "Export", Act::Flow(Theme(true)));
     l.button("Load appearance", "Reads Current.smooththeme", "Import", Act::Flow(Theme(false)));
     l.button("Local icon pack", "Place PNG or ICO files named after apps in Themes/Icons", "Apply", Act::Flow(Icons));
+}
+fn everyday(l: &mut List) {
+    let d = &l.ui.st.cfg.general.everyday;
+    l.section("Live playback");
+    l.toggle("Swipe through the pill", "Drag sideways or scroll. Shift-drag to move the pill.", !d.disable_swipe, |c| c.general.everyday.disable_swipe ^= true);
+    l.toggle("Keep playback in front", "Prefer playing media over timers and downloads", !d.yield_media, |c| c.general.everyday.yield_media ^= true);
+    l.toggle("Live equalizer", "Use audio levels while playing, including on hover", !d.hide_eq, |c| c.general.everyday.hide_eq ^= true);
+    l.pick("Position", "", picks!(d.eq_pos,general.everyday.eq_pos;"Right"=>0,"Left"=>1,"By cover"=>2));
+    l.pick("Style", "", picks!(d.eq_style,general.everyday.eq_style;"Wave"=>0,"Bars"=>1,"Dots"=>2,"Fine"=>3));
+    l.pick("Size", "", picks!(d.eq_size,general.everyday.eq_size;"Medium"=>0,"Small"=>1,"Large"=>2));
+    l.pick("Colour", "", picks!(d.eq_color,general.everyday.eq_color;"Auto"=>0,"Accent"=>1,"Text"=>2));
+    l.pick("Sensitivity", "", picks!(d.eq_gain,general.everyday.eq_gain;"Normal"=>0,"Soft"=>1,"Boost"=>2));
+    l.pick("Response", "", picks!(d.eq_speed,general.everyday.eq_speed;"Normal"=>0,"Fast"=>1,"Slow"=>2));
+    l.section("Capture and search");
+    l.toggle("File shelf", "Drop files on the pill. Drag them out from the shelf.", d.shelf, |c| c.general.everyday.shelf ^= true);
+    l.toggle("Quick notes", "Double-click the resting pill. Closing Home saves the note.", d.notes, |c| c.general.everyday.notes ^= true);
+    l.toggle("Clipboard actions", "Offer email, telephone, map and colour actions", d.actions, |c| c.general.everyday.actions ^= true);
+    l.toggle("Natural reminders", "Try “remind me to call Sam at 6 pm” in Start", d.remind, |c| c.general.everyday.remind ^= true);
+    l.toggle("Search clipboard and tasks", "Include local matches with Start results", d.search, |c| c.general.everyday.search ^= true);
+    l.section("Live activities");
+    l.toggle("Download details", "Show transfer estimates when progress is known", d.download, |c| c.general.everyday.download ^= true);
+    l.toggle("Meeting controls", "Show countdown and device shortcuts in Calendar", d.meeting, |c| c.general.everyday.meeting ^= true);
+    l.toggle("Device popups", "Audio, Bluetooth, removable drives and power", d.devices, |c| c.general.everyday.devices ^= true);
+    l.toggle("Battery estimates", "Show remaining time when available", d.battery, |c| c.general.everyday.battery ^= true);
+    l.pick("Charge alert", "Battery level", picks!(d.threshold,general.everyday.threshold;"Off"=>0,"80%"=>80,"90%"=>90,"100%"=>100));
+    l.toggle("While away", "Group missed alerts after Focus, gaming or meetings", d.summary, |c| c.general.everyday.summary ^= true);
+    l.section("Desktop");
+    l.pick("Double-click", "Empty bar", picks!(d.double,general.everyday.double;"Off"=>0,"Desktop"=>1,"Start"=>2,"Mute"=>3,"Lock"=>4,"Minimize"=>5));
+    l.toggle("App volume", "Scroll playing apps to adjust. Middle-click to mute.", d.volume, |c| c.general.everyday.volume ^= true);
+    l.toggle("Recent files", "Add a draggable file list to the apps island", d.recent, |c| c.general.everyday.recent ^= true);
+    l.toggle("Reopen last app", "In Start, press Ctrl+Shift+T or type “reopen”", d.restore, |c| c.general.everyday.restore ^= true);
+    l.toggle("Network details", "Show estimated usage today and Wi-Fi strength", d.network, |c| c.general.everyday.network ^= true);
+    l.toggle("Check connection time", "Connect to github.com on port 443 when opening Network", d.latency, |c| c.general.everyday.latency ^= true);
+    l.section("Glass and performance");
+    l.toggle("Curved glass edges", "Bend the backdrop along the rim", d.lens, |c| c.general.everyday.lens ^= true);
+    l.toggle("Fluid pill transitions", "Use a continuous spring between activities", d.morph, |c| c.general.everyday.morph ^= true);
+    l.toggle("Content-aware tint", "Strengthen the tint behind busy backgrounds", d.contrast, |c| c.general.everyday.contrast ^= true);
+    l.toggle("Idle rendering", "Reduce captures while stationary", d.idle, |c| c.general.everyday.idle ^= true);
+    l.toggle("Release cold previews", "Discard preview images after panels close", d.trim, |c| c.general.everyday.trim ^= true);
 }
 fn desktop_tools(l: &mut List) {
     use crate::flow::Command::*;

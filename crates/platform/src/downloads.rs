@@ -31,6 +31,25 @@ fn changes(b: &[u8]) -> Vec<(FILE_ACTION, String)> {
 
 /// Which watch is the present one. Those before it end with the next change they hear of.
 static WATCH: AtomicU32 = AtomicU32::new(0);
+pub fn modified() -> Vec<String> {
+    let Some(dir) = crate::apps::known_dir(&FOLDERID_Downloads) else { return vec![] };
+    let Ok(entries) = std::fs::read_dir(dir) else { return vec![] };
+    let mut files: Vec<_> = entries
+        .take(512)
+        .flatten()
+        .filter_map(|item| {
+            let meta = item.metadata().ok()?;
+            let name = item.file_name().to_string_lossy().to_lowercase();
+            if !meta.is_file() || [".part", ".crdownload", ".download", ".tmp", "desktop.ini"].iter().any(|suffix| name.ends_with(suffix)) {
+                return None;
+            }
+            Some((meta.modified().ok()?, item.path()))
+        })
+        .collect();
+    files.sort_unstable_by(|a, b| b.cmp(a));
+    files.into_iter().take(16).filter_map(|(_, p)| p.into_os_string().into_string().ok()).collect()
+}
+
 pub fn stop() {
     WATCH.fetch_add(1, Relaxed);
 }

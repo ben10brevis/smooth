@@ -40,7 +40,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Gpu => (340.0, (PAD * 2.0 + 30.0 + 92.0 + CARD + st.stats.gpus.len().saturating_sub(1) as f32 * LINE + 34.0 + TOP as f32 * 38.0).min(max)),
-            Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
+            Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0 + if st.cfg.general.everyday.network || st.cfg.general.everyday.latency { 40. } else { 0. }),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max)),
             Island::Github => (400.0, 260.0),
@@ -121,6 +121,21 @@ pub fn draw(ui: &mut Ui, w: &What) {
             let bar = &st.cfg.bar;
             let name = if bar.adapter.is_empty() { &st.net.name } else { &st.stats.adapter };
             meter_title(ui, &mut a, tr("Network"), if name.is_empty() { tr("Not connected") } else { name });
+            if st.cfg.general.everyday.network || st.cfg.general.everyday.latency {
+                let mut facts = vec![];
+                if st.cfg.general.everyday.network {
+                    facts.push(format!("Today ~{:.1} MB", st.live.daily.bytes / 1048576.));
+                    if st.net.wireless {
+                        facts.push(format!("Wi-Fi {}/4", st.net.bars));
+                    }
+                }
+                if st.cfg.general.everyday.latency {
+                    facts.push(if st.live.daily.measuring { "Checking…".into() } else { st.live.daily.latency.map_or_else(|| "Unavailable".into(), |v| format!("TCP {v} ms")) });
+                }
+                let row = a.cut_top(40.);
+                ui.plate(row.inset(0., 4.), 14., c.card);
+                ui.center(&facts.join(" · "), row, 12., 500, c.text);
+            }
             let r = a.cut_top(138.0);
             a.cut_top(12.0);
             ui.card(r);

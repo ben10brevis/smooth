@@ -230,7 +230,7 @@ impl App {
                     self.drag_pin(n, x, y);
                 }
             }
-            Grab::Press { win, slot, place, x: px, y: py, drag, button, .. } => {
+            Grab::Press { win, slot, place, x: px, y: py, drag, button, shift, .. } => {
                 let far = (x - px).hypot(y - py);
                 if *button != Button::Left {
                     return;
@@ -253,6 +253,22 @@ impl App {
                         self.st.tray_drag = Some(TrayDrag { key, pinned: slot == Slot::Bar(Island::Tray), to: TrayDrop::Keep });
                         self.dirty |= topic::TRAY;
                         self.drag_tray();
+                    }
+                    (Slot::Bar(Island::Pill), None)
+                        if !*shift && far > 5. && (x - px).abs() > (y - py).abs() * 1.35 && self.st.can_browse() && self.is_island(n, *slot) && self.st.carousel().len() > 1 =>
+                    {
+                        let dx = x - px;
+                        if dx.abs() < 30. {
+                            return;
+                        }
+                        let (slot, place) = (*slot, *place);
+                        self.squeeze(n, slot, false);
+                        self.feel(n, slot, place, None);
+                        self.grab = Grab::None;
+                        win::capture(None);
+                        self.st.browse(self.screens[n].m.id, if dx < 0. { 1 } else { -1 });
+                        self.later(Tick::Browse, 8000);
+                        self.dirty |= topic::PILL;
                     }
                     (Slot::Note, None) | (Slot::Bar(Island::Pill), None) if far > 8.0 && self.st.toast.is_some() => {
                         let (win, sx, sy, slot, place) = (*win, *px, *py, *slot, *place);
@@ -691,6 +707,35 @@ impl App {
         self.end_peek();
         self.show_focus(None);
         let hit = self.screens[n].hit(&self.st, x, y);
+        if button == Button::Left && self.shown.menu.is_none() {
+            let monitor = self.screens[n].m.id;
+            let note = self.st.cfg.general.everyday.notes && !self.st.private() && matches!(hit, Some((Slot::Bar(Island::Pill), _))) && self.st.pill(monitor) == Pill::Idle;
+            let empty = self.panel().is_none() && self.st.cfg.general.everyday.double != 0 && (matches!(hit, Some((Slot::Bar(_), None))) || hit.is_none() && self.screens[n].on_band(&self.st, x, y));
+            if let Some((t, screen, pill, ox, oy)) = self.st.live.daily.clicks.take() {
+                if screen == monitor && t.elapsed().as_millis() < 400 && (x - ox).hypot(y - oy) < 6. {
+                    if pill && self.st.cfg.general.everyday.notes && matches!(self.panel(), None | Some(What::Home)) {
+                        self.opened = None;
+                        self.daily(crate::daily::Action::Note, monitor);
+                        return;
+                    }
+                    if !pill && empty {
+                        let act = match self.st.cfg.general.everyday.double {
+                            1 => Act::ShowDesktop,
+                            2 => Act::Open(What::Start),
+                            3 => Act::Mute,
+                            4 => Act::Session(Session::Lock),
+                            5 => Act::Daily(crate::daily::Action::Minimize),
+                            _ => Act::None,
+                        };
+                        self.act(act, At { monitor, slot: Slot::Bar(Island::Apps), from: Rect::default(), x, y });
+                        return;
+                    }
+                }
+            }
+            if note || empty {
+                self.st.live.daily.clicks = Some((Instant::now(), monitor, note, x, y));
+            }
+        }
         if let Some(menu) = self.shown.menu.as_ref().filter(|_| !matches!(hit, Some((Slot::Menu, _)))) {
             let open = match &menu.what {
                 What::Menu(Menu::App(id)) => Some(id.as_str()),
@@ -900,6 +945,11 @@ impl App {
                         self.act(act, at);
                     }
                     Button::Middle => match spot.act {
+                        Act::App(ref id) | Act::One(ref id, _) if self.st.app_audio(id).is_some() => {
+                            if let Some(s) = self.st.app_audio(id) {
+                                self.act(Act::MuteApp(s.exe.clone(), !s.muted), at);
+                            }
+                        }
                         Act::App(id) if slot == Slot::Bar(Island::Apps) && self.st.cfg.bar.middle_click_closes => self.act(Act::CloseApp(id), at),
                         Act::One(_, w) if self.st.cfg.bar.middle_click_closes => self.act(Act::CloseWindow(w), at),
                         Act::App(id) | Act::One(id, _) => self.act(Act::NewWindow(id), at),
@@ -1270,7 +1320,7 @@ impl App {
         match act {
             // The program may turn something itself while the pointer is on its icon.
             Some(Act::Tray(_)) => return,
-            Some(act) if act.app().is_some() && self.st.cfg.bar.wheel != Wheel::Nothing => {
+            Some(act) if act.app().is_some_and(|id| self.st.cfg.bar.wheel != Wheel::Nothing || self.st.app_audio(id).is_some()) => {
                 let (id, monitor) = (act.app().cloned().unwrap_or_default(), self.screens[n].m.id);
                 return self.wheel_over(id, monitor, turn.delta);
             }
@@ -1278,18 +1328,16 @@ impl App {
         }
         let island = self.screens[n].surface(slot).and_then(|s| if let What::Island(i) = s.what { Some(i) } else { None });
         let keyboard = place.and_then(|p| self.screens[n].spot(slot, p)).is_some_and(|(s, _)| matches!(s.act, Act::Open(What::Menu(Menu::Keyboard))));
-        if island == Some(Island::Pill) {
-            let all = self.st.activities();
-            if all.len() > 1 {
-                let steps = self.steps.turn(turn.delta, turn.fine, Instant::now());
-                let current = self.st.pill_rest();
-                let i = all.iter().position(|a| a.pill() == current).unwrap_or(0);
-                if steps != 0 {
-                    self.st.live.selected = Some(all[(i as isize - steps as isize).rem_euclid(all.len() as isize) as usize]);
-                    self.dirty |= topic::PILL;
+        if island == Some(Island::Pill) && self.st.carousel().len() > 1 {
+            let steps = self.steps.turn(turn.delta, turn.fine, Instant::now());
+            if steps != 0 {
+                self.st.browse(self.screens[n].m.id, -(steps as isize));
+                if self.st.can_browse() {
+                    self.later(Tick::Browse, 8000);
                 }
-                return;
+                self.dirty |= topic::PILL;
             }
+            return;
         }
         if island == Some(Island::Desktops) || island.is_some() && !keyboard && self.st.cfg.bar.scrolling == Scrolling::Desktops {
             // Down is on to the next one, as in a list.
@@ -1348,7 +1396,7 @@ impl App {
         if steps == 0 || all.is_empty() {
             return;
         }
-        if self.st.cfg.bar.wheel == Wheel::Volume {
+        if self.st.cfg.bar.wheel == Wheel::Volume || self.st.app_audio(&id).is_some() {
             if let Some(w) = self.st.wins.iter().find(|w| w.hwnd == all[0]) {
                 let _ = self.to.audio.send(audio::Cmd::SessionStep(w.exe.clone(), steps));
             }
@@ -1617,6 +1665,10 @@ impl App {
                     }
                     _ => self.close(true),
                 }
+                return;
+            }
+            VK_T if ctrl && shift && !menu && self.panel() == Some(&What::Start) && self.st.cfg.general.everyday.restore => {
+                self.act(Act::Daily(crate::daily::Action::Reopen), self.keyboard());
                 return;
             }
             _ if self.clips_key(k, ctrl) => return,
@@ -2202,6 +2254,7 @@ impl App {
             let under = match (on, spot) {
                 (Some((slot, _)), _) if self.pull(n, slot, at, Pull::Stop) => Under::Moving,
                 (_, Some((true, _))) => Under::Slider,
+                (Some((Slot::Bar(Island::Pill), _)), _) if self.st.can_browse() && self.st.carousel().len() > 1 => Under::Bar,
                 // Windows only drags out of our windows what a mouse holds.
                 (Some((slot, _)), Some((_, false)) | None) if self.is_island(n, slot) => [Under::Bar, Under::Column][self.screens[n].edge.upright() as usize],
                 _ => Under::Page,
@@ -2347,7 +2400,7 @@ impl App {
                     Goal::Open(id) => Hint { does: Does::Copy, text: tr("Open with {}").replace("{}", &self.st.app_name(&id)) },
                 }));
                 let on_pill = load != Load::Other && matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Pill), _)));
-                if on_pill && self.shown.panel.is_none() && self.st.cfg.home.stash {
+                if on_pill && !(self.st.cfg.general.everyday.shelf && matches!(load, Load::Files | Load::Programs)) && self.shown.panel.is_none() && self.st.cfg.home.stash {
                     (self.st.tab, self.st.day) = (Tab::Stash, self.st.today());
                     if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Pill)) {
                         self.open_soft(What::Home, m, r);
@@ -2394,7 +2447,17 @@ impl App {
             let (x, y) = self.screens[n].desktop_point(at.0, at.1);
             self.goal(n, x, y, load)
         });
+        let on_pill = self.index(h).is_some_and(|n| {
+            let (x, y) = self.screens[n].desktop_point(at.0, at.1);
+            matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Pill), _)))
+        });
         self.dragged(h, load, None);
+        if self.st.cfg.general.everyday.shelf && on_pill && !files.is_empty() && !self.st.private() {
+            self.st.live.daily.add(files);
+            self.hint(g::FOLDER, &format!("File shelf · {} items", self.st.live.daily.shelf.len()), "");
+            self.dirty |= topic::APPS;
+            return;
+        }
         match goal.filter(|_| !files.is_empty()) {
             Some(Goal::Bin) => return self.recycle(files),
             Some(Goal::Open(id)) => return self.open_files(id, files),

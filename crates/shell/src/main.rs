@@ -5,6 +5,7 @@ mod app;
 mod ask;
 mod canvas;
 mod clips;
+mod daily;
 mod desktop;
 mod drop;
 mod flow;

@@ -3,6 +3,23 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.5
+
+### Clock and live playback
+- Swipe sideways or scroll through notifications and activities without dismissing them. Hold Shift while dragging to move the pill. After browsing, move away to return to automatic playback.
+- Right-click the date or time to choose a destination. In Islands, set a favourite or choose each time. Existing Home and Calendar choices carry over.
+- Music and video can stay in front of timers and downloads. The live audio meter stays beside playback controls. In Everyday, choose its position, size, colour, style, sensitivity and response.
+
+### Everyday tools
+- Drop files on the pill for a temporary shelf, double-click it for a quick note or pin a note to the desktop. Get clipboard shortcuts for addresses, colours, email and phone numbers.
+- Search tasks and clipboard history from Start, or type “remind me to call Sam at 6 pm”.
+- See download details when available, meeting shortcuts, device alerts, battery estimates, charge reminders and a summary of missed notifications.
+- Scroll an app to change its volume, choose an empty bar double-click action, drag recent files or press Ctrl+Shift+T in Start to reopen a supported app.
+- See estimated network use since starting Smooth today and Wi-Fi strength. An optional connection check contacts github.com when you open Network.
+
+### Glass and performance
+- Try curved edges, content-aware tint and spring transitions independently. Reduce idle rendering and release unused previews after closing panels.
+
 ## 0.7.4
 
 ### Glass Studio

@@ -144,6 +144,7 @@ impl Frame {
 
 /// Bars that dance to the music.
 pub struct Wave {
+    pub style: u8,
     pub visual: ShapeVisual,
     props: CompositionPropertySet,
     shapes: Vec<CompositionSpriteShape>,
@@ -151,14 +152,14 @@ pub struct Wave {
 const BAR: [&HSTRING; 5] = [h!("a"), h!("b"), h!("c"), h!("d"), h!("e")];
 
 impl Wave {
-    pub fn new(gfx: &Gfx, r: Rect, col: Color) -> Result<Wave> {
+    pub fn new(gfx: &Gfx, r: Rect, col: Color, style: u8) -> Result<Wave> {
         let c = &gfx.compositor;
         let visual = c.CreateShapeVisual()?;
         visual.SetSize(v2(r.w, r.h))?;
         visual.SetOffset(v3(r.x, r.y))?;
         let props = c.CreatePropertySet()?;
         let step = r.w / BAR.len() as f32;
-        let w = (step * 0.62).round().max(2.0);
+        let w = (step * if style == 3 { 0.34 } else { 0.62 }).round().max(1.0);
         let mut shapes = vec![];
         for (i, n) in BAR.iter().enumerate() {
             props.InsertScalar(n, 0.0)?;
@@ -166,7 +167,9 @@ impl Wave {
             geo.SetCornerRadius(v2(w / 2.0, w / 2.0))?;
             let x = (i as f32 * step + (step - w) / 2.0).round();
             let tall = format!("({w} + ({} - {w}) * p.{n})", r.h);
-            for (name, e) in [(h!("Size"), format!("Vector2({w}, {tall})")), (h!("Offset"), format!("Vector2({x}, ({} - {tall}) / 2)", r.h))] {
+            let height = if style == 2 { w.to_string() } else { tall.clone() };
+            let y = if matches!(style, 1 | 2) { format!("{} - {tall}", r.h) } else { format!("({} - {tall}) / 2", r.h) };
+            for (name, e) in [(h!("Size"), format!("Vector2({w}, {height})")), (h!("Offset"), format!("Vector2({x}, {y})"))] {
                 let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
                 e.SetReferenceParameter(h!("p"), &props)?;
                 geo.StartAnimation(name, &e)?;
@@ -175,7 +178,7 @@ impl Wave {
             visual.Shapes()?.Append(&s)?;
             shapes.push(s);
         }
-        let w = Wave { visual, props, shapes };
+        let w = Wave { visual, props, shapes, style };
         w.color(gfx, col)?;
         Ok(w)
     }

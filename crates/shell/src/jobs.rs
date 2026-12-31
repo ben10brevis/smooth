@@ -42,6 +42,8 @@ pub static GITHUB: Turn = Turn(AtomicU64::new(0));
 
 /// Everything that arrives from other threads. A number in front is the turn it belongs to.
 pub enum Msg {
+    ConnectionTime(Option<u64>),
+    Drives(u32),
     Preview(String, String),
     Card(usize),
     /// What is pinned in the Start menu of Windows, if it tells.
@@ -106,6 +108,7 @@ pub enum Msg {
     /// What is pinned to the Windows taskbar.
     Pins(Vec<smooth_core::tasks::Shortcut>),
     Name(String, String),
+    Modified(Vec<String>),
     Recent(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
     Weather(u64, Option<Weather>),
@@ -387,6 +390,10 @@ pub fn describe(link: &Link, exe: String) {
 pub fn start_pins(link: &Link) {
     let link = link.clone();
     thread("start-pins", move || link.send(Msg::StartPins(os::apps::start_pins())));
+}
+pub fn modified(link: &Link) {
+    let link = link.clone();
+    thread("modified", move || link.send(Msg::Modified(os::downloads::modified())));
 }
 pub fn recent(link: &Link) {
     let link = link.clone();

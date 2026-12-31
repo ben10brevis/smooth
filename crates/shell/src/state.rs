@@ -76,6 +76,11 @@ pub enum Quick {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
+    ClockDefault,
+    Clock,
+    Shelf,
+    RecentFiles,
+    Summary,
     Folders,
     Focus(String),
     Spaces,
@@ -134,6 +139,7 @@ pub enum Page {
     Look,
     Studio,
     Desktop,
+    Everyday,
     Bar,
     /// What the islands are and show.
     Islands,
@@ -151,11 +157,12 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 17] = [
+    pub const ALL: [Page; 18] = [
         Page::General,
         Page::Look,
         Page::Studio,
         Page::Desktop,
+        Page::Everyday,
         Page::Bar,
         Page::Islands,
         Page::Apps,
@@ -270,6 +277,7 @@ impl Act {
 /// What happens when something is clicked.
 #[derive(Clone)]
 pub enum Act {
+    Daily(crate::daily::Action),
     Flow(crate::flow::Command),
     Markup(String),
     Mark(u8),
@@ -1786,7 +1794,7 @@ pub mod tests {
         assert!(st.between_songs(None, false) && !st.between_songs(Some(&track("a", true)), false));
         assert!(!st.between_songs(Some(&paused), false), "the song stays in the pill anyway");
         st.now = Date::new(2026, 12, 24).at(14 * 60 + 30);
-        st.own = vec![OwnEvent { title: "Dentist".into(), start: st.now + 600 }];
+        st.own = vec![OwnEvent { reminder: false, title: "Dentist".into(), start: st.now + 600 }];
         assert!(st.between_songs(Some(&paused), false));
         assert!(!st.between_songs(Some(&paused), true) && !st.between_songs(Some(&other), false));
     }
@@ -1911,14 +1919,14 @@ pub mod tests {
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
         }
         assert!(st.agenda(d.add(2)).is_empty());
-        st.own = (0..5).map(|h| OwnEvent { title: "x".into(), start: d.at(h * 60) }).collect();
+        st.own = (0..5).map(|h| OwnEvent { reminder: false, title: "x".into(), start: d.at(h * 60) }).collect();
         assert_eq!([st.count(d, 3), st.count(d, 9), st.count(d.add(1), 3), st.count(d.add(2), 3)], [3, 6, 1, 0]);
     }
     #[test]
     fn the_pill_shows_events_of_your_own() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
         let d = Date::new(2026, 12, 24);
-        let own = |title: &str, start| OwnEvent { title: title.into(), start };
+        let own = |title: &str, start| OwnEvent { reminder: false, title: title.into(), start };
         st.now = d.at(14 * 60 + 30);
         st.own = vec![own("Later", d.at(16 * 60)), own("Dentist", d.at(15 * 60))];
         assert_eq!(st.pill(0), Pill::Next(d.at(15 * 60), "Dentist".into()));

@@ -106,6 +106,7 @@ impl App {
         let done = chosen && brings_nothing(&a);
         match a {
             Act::None | Act::Slide(_) => {}
+            Act::Daily(action) => self.daily(action, at.monitor),
             Act::Flow(cmd) => self.flow(cmd, at.monitor),
             Act::Space(n, save) => {
                 self.st.live.placed.clear();
@@ -603,6 +604,7 @@ impl App {
                 self.dirty |= topic::NOTES;
             }
             Act::Choose(a) => {
+                self.cancel(crate::app::Tick::Browse);
                 self.st.live.selected = Some(a);
                 self.st.live.hover = None;
                 self.dirty |= topic::PILL;
@@ -1098,12 +1100,12 @@ impl App {
             self.after(Tick::Save, 500);
         }
     }
-    fn todos_changed(&mut self) {
+    pub fn todos_changed(&mut self) {
         self.unsaved.todos = true;
         self.after(Tick::Save, 500);
         self.dirty |= topic::LISTS;
     }
-    fn events_changed(&mut self) {
+    pub fn events_changed(&mut self) {
         self.unsaved.own = true;
         self.after(Tick::Save, 500);
         self.dirty |= topic::AGENDA;
@@ -1164,6 +1166,12 @@ impl App {
             Field::Search | Field::Filter | Field::Clips | Field::Find => {}
             Field::FolderName => self.set_field(None),
             Field::Todo | Field::Agenda => {
+                if f == Field::Todo && self.st.live.daily.editing {
+                    self.save_note();
+                    self.set_field(None);
+                    self.dirty |= topic::VIEW;
+                    return;
+                }
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.
                 let page = if f == Field::Agenda { self.st.day } else { today };
@@ -1175,7 +1183,7 @@ impl App {
                         self.todos_changed();
                     }
                     (_, m) => {
-                        self.st.own.push(OwnEvent { title: e.title, start: day.at(m.unwrap_or(0)) });
+                        self.st.own.push(OwnEvent { reminder: false, title: e.title, start: day.at(m.unwrap_or(0)) });
                         self.events_changed();
                         if f == Field::Todo {
                             self.st.day = day;
@@ -1246,6 +1254,10 @@ impl App {
     /// Fields that hold a setting take effect when they are left.
     pub fn commit_field(&mut self) {
         let Some(f) = self.st.field else { return };
+        if f == Field::Todo && self.st.live.daily.editing {
+            self.save_note();
+            return;
+        }
         let t = self.st.draft(f).trim().to_string();
         match f {
             Field::FolderName => {

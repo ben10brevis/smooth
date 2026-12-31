@@ -163,6 +163,10 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
         }
         Menu::File(path) => {
             let mut v = vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))];
+            if st.cfg.general.everyday.recent && !st.private() {
+                let on = st.cfg.general.everyday.pinned.contains(path);
+                v.push(i(g::PIN, if on { "Unpin from recent files" } else { "Pin to recent files" }, Act::Daily(crate::daily::Action::Pin(path.clone()))));
+            }
             // The search finds files that are on no list.
             if st.recent.iter().any(|r| r.1.eq_ignore_ascii_case(path)) {
                 v.extend([None, i(g::CLOSE, tr("Remove from the list"), Act::Unlist(path.clone()))]);
@@ -183,10 +187,92 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
+        Menu::ClockDefault => (0..10)
+            .map(|id| {
+                let name = crate::daily::clock_action(id).0;
+                i(
+                    g::CLOCK,
+                    name,
+                    Act::Set(std::rc::Rc::new(move |c| {
+                        c.general.everyday.clock = if id < 2 { 0 } else { id };
+                        if id < 2 {
+                            c.status.calendar = id == 1;
+                        }
+                    })),
+                )
+            })
+            .collect(),
+        Menu::Clock => (0..9)
+            .map(|id| {
+                let (name, act) = crate::daily::clock_action(id);
+                i(g::CLOCK, name, act)
+            })
+            .collect(),
+        Menu::Shelf => {
+            use crate::daily::{Action, ALL};
+            let mut rows = vec![says(QUESTION, "File shelf".into())];
+            if !st.private() {
+                for (n, path) in st.live.daily.shelf.iter().enumerate() {
+                    rows.push(i(g::FOLDER, std::path::Path::new(&path).file_name().and_then(|n| n.to_str()).unwrap_or(path), Act::Daily(Action::Shelf(n))));
+                }
+                if rows.len() > 1 {
+                    rows.extend([None, i(g::COPY, "Copy all or drag", Act::Daily(Action::Shelf(ALL))), i(g::CLOSE, "Clear shelf", Act::Daily(Action::Clear))]);
+                } else {
+                    rows.push(says(QUESTION, "Drop files on the pill".into()));
+                }
+            }
+            rows
+        }
+        Menu::RecentFiles => {
+            let mut rows = vec![i(g::FOLDER, "Downloads", Act::Url("shell:Downloads".into()))];
+            if !st.private() {
+                for (index, path) in crate::daily::recent(st).into_iter().enumerate() {
+                    rows.push(i(
+                        if st.cfg.general.everyday.pinned.contains(&path) { g::PIN } else { g::WINDOW },
+                        std::path::Path::new(&path).file_name().and_then(|n| n.to_str()).unwrap_or(&path),
+                        Act::Daily(crate::daily::Action::Recent(index, path.clone())),
+                    ));
+                }
+            }
+            rows
+        }
+        Menu::Summary => {
+            let mut rows = vec![says(QUESTION, "While away".into())];
+            if !st.private() {
+                let mut apps = std::collections::BTreeMap::new();
+                for n in st.notes.iter().filter(|n| st.live.daily.missed.contains(&n.id)) {
+                    *apps.entry(&n.app).or_insert(0) += 1;
+                }
+                for (app, count) in apps {
+                    rows.push(says(QUESTION, format!("{app}  ·  {count}")));
+                }
+                rows.push(i(g::BELL, "View all", Act::Daily(crate::daily::Action::View)));
+                rows.push(i(g::CLOSE, "Dismiss summary", Act::Daily(crate::daily::Action::Dismiss)));
+            }
+            rows
+        }
         Menu::Bar => {
             let mut v = vec![];
             if st.update.newer().is_some() {
                 v = vec![i(g::DOWNLOAD, tr("Update Smooth"), Act::Open(What::Update)), None];
+            }
+            let d = &st.cfg.general.everyday;
+            if !st.private() {
+                if d.shelf {
+                    v.push(i(g::FOLDER, "File shelf", Act::Open(What::Menu(Menu::Shelf))));
+                }
+                if d.notes {
+                    v.push(i(g::EDIT, "Quick note", Act::Daily(crate::daily::Action::Note)));
+                }
+                if d.recent {
+                    v.push(i(g::FOLDER, "Recent files", Act::Open(What::Menu(Menu::RecentFiles))));
+                }
+                if d.restore && st.live.daily.closed.is_some() {
+                    v.push(i(g::RESTART, "Reopen last app", Act::Daily(crate::daily::Action::Reopen)));
+                }
+                if d.summary && !st.live.daily.missed.is_empty() {
+                    v.push(i(g::BELL, "While away", Act::Open(What::Menu(Menu::Summary))));
+                }
             }
             if !super::bar::opens_quick(st) {
                 v.extend([i(g::WIFI[4], tr("Quick settings"), Act::Open(What::Quick(Quick::Main))), None]);
@@ -398,7 +484,7 @@ fn letters(ui: &mut Ui) {
 /// So much of a list without end is seen at once. The half row says that there is more.
 const SEEN: f32 = 10.5 * ROW;
 fn scrolls(m: &Menu) -> bool {
-    *m == Menu::Fonts
+    matches!(m, Menu::Fonts | Menu::RecentFiles | Menu::Shelf | Menu::Summary)
 }
 fn tall(i: &Option<Item>, row: f32) -> f32 {
     match i {
@@ -466,7 +552,18 @@ fn rows(ui: &mut Ui, mut a: Rect, items: Vec<Option<Item>>, row: f32) {
             ui.text(&i.label, r.inset(11.0, 0.0), 13.0, 600, c.text);
             continue;
         }
-        ui.spot(r, &i.label, 11.0, i.act);
+        use crate::daily::Action;
+        let s = ui.spot(r, &i.label, 11., i.act);
+        match &s.act {
+            Act::Daily(Action::Shelf(k)) => s.take = Some(u64::MAX - *k as u64),
+            Act::Daily(Action::Recent(index, path)) => {
+                s.alt = Act::Open(What::Menu(Menu::File(path.clone())));
+                s.take = Some(u64::MAX - (crate::daily::RECENT + *index) as u64);
+                s.tip = Some(path.clone());
+            }
+            _ => {}
+        }
+
         let mut q = r.inset(11.0, 0.0);
         let col = if i.bad { c.bad } else { c.text };
         let place = q.cut_left(16.0);

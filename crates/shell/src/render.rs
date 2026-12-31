@@ -537,6 +537,9 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "code" => {}
                     "music-line" => st.cfg.pill.progress = true,
                     "music-lyrics" => sing(st),
+                    "music-swipe" => {
+                        st.live.selected = st.notes.first().map(|n| crate::activity::Activity::Notice(n.id));
+                    }
                     "music-keys" => st.keys = Some(Keys { monitor: 1, width: 0.0, hold: false }),
                     "music-long" => {
                         st.track.as_mut()?.title = "Northern Lights over the Old Harbour".into();
@@ -797,8 +800,12 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
         }
         if let Some((r, c)) = out.wave {
             for i in 0..5 {
-                let h = r.h * [0.45, 0.8, 1.0, 0.6, 0.3][i];
-                p.fill(rect(r.x + i as f32 * 5.6, r.cy() - h / 2.0, 3.4, h), 1.7, c);
+                let style = st.cfg.general.everyday.eq_style;
+                let step = r.w / 5.;
+                let w = (step * if style == 3 { 0.34 } else { 0.62 }).round().max(1.);
+                let h = w + (r.h - w) * [0.45, 0.8, 1.0, 0.6, 0.3][i];
+                let y = if matches!(style, 1 | 2) { r.y + r.h - h } else { r.cy() - h / 2. };
+                p.fill(rect(r.x + i as f32 * step + (step - w) / 2., y, w, if style == 2 { w } else { h }), w / 2., c);
             }
         }
         if let Some((r, t, s)) = &out.marquee {
@@ -1147,7 +1154,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.todos = [("Send the invoice", false), ("Water the plants", false), ("Book train tickets", true)].iter().map(|t| Todo { text: t.0.into(), done: t.1, day }).collect();
     let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event { title: t.into(), place: place.into(), start: day.add(d).at(m), end: day.add(d).at(m + len), all_day: false, link: None };
     st.events = vec![ev("Design review", "Small room", 0, 990, 45), ev("Dinner with Ola", "", 0, 1140, 90), ev("Dentist", "", 2, 600, 30), ev("Release day", "", 4, 540, 60)];
-    st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30) }];
+    st.own = vec![OwnEvent { reminder: false, title: "Call the bank".into(), start: day.at(17 * 60 + 30) }];
     st.weather = Some(Weather {
         temp: 17.0,
         feels: 15.4,

@@ -243,6 +243,9 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
                 [a, ..] if a.by != Maker::T3 => (a.by.name().into(), Act::Agent(a.id.clone())),
                 _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
             },
+            Pill::Hint if !st.private() && st.live.daily.summary_until.is_some_and(|t| t > std::time::Instant::now()) && st.hint.as_ref().is_some_and(|h| h.what.starts_with("While away")) => {
+                ("While away".into(), Act::Open(What::Menu(Menu::Summary)))
+            }
             Pill::Hint => (st.hint.as_ref().map(|h| format!("{} {}", h.what, h.how).trim().into())?, Act::Toggle(What::Home)),
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Live(a) => {
@@ -710,8 +713,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 return;
             }
             let long = smooth_core::i18n::long_date(day);
-            let (name, opens) = if st.cfg.status.calendar { ("Calendar", What::Calendar) } else { ("Home", What::Home) };
-            chunk(f, tr(name), format!("{long}, {}", st.clock(minutes(st.now))), Some(smooth_core::i18n::capital(&long)), Act::Toggle(opens), &mut |f| {
+            let (name, opens) = crate::daily::clock_action(crate::daily::clock_choice(st));
+            chunk(f, name, format!("{long}, {}", st.clock(minutes(st.now))), Some(smooth_core::i18n::capital(&long)), opens, &mut |f| {
                 let (time, like) = (st.bar_clock(st.now), st.bar_clock(20 * 3600));
                 if f.down {
                     return lines(f, if clock { &time } else { "" }, &date);
@@ -732,6 +735,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
                 f.sized(&time, &like, 13.5, 600, c.text);
             });
+            if let Some(s) = f.ui.as_mut().and_then(|ui| ui.out.spots.last_mut()) {
+                s.alt = Act::Open(What::Menu(Menu::Clock));
+            }
             f.gap(6.0);
             return;
         }
@@ -1036,6 +1042,15 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.pic = Some(START.into());
         });
     }
+    if !st.private() {
+        for (show, name, menu) in [(st.cfg.general.everyday.recent, "Recent files", Menu::RecentFiles), (st.cfg.general.everyday.shelf && !st.live.daily.shelf.is_empty(), "File shelf", Menu::Shelf)] {
+            if show {
+                f.add(SLOT, |ui, r| {
+                    ui.icon_button(cell(r, edge, 36., 32.), if name == "File shelf" { g::COPY } else { g::FOLDER }, name, Act::Open(What::Menu(menu)));
+                });
+            }
+        }
+    }
     if st.cfg.general.desktop.folders && !crate::flow::folder_rows(st).is_empty() {
         f.add(SLOT, |ui, r| {
             ui.icon_button(cell(r, edge, 36., 32.), g::FOLDER, "Folders", Act::Open(What::Menu(Menu::Folders)));
@@ -1187,7 +1202,30 @@ pub fn shot_place(st: &State) -> Option<Rect> {
 
 /// How wide a key of the music is, and what is before the title.
 const KEY: f32 = 30.0;
-const COVER: f32 = 48.0;
+fn meter(f: &mut Flow, st: &State, position: u8) {
+    let d = &st.cfg.general.everyday;
+    if d.hide_eq || d.eq_pos.min(2) != position {
+        return;
+    }
+    let (w, h): (f32, f32) = match d.eq_size {
+        1 => (20., 14.),
+        2 => (38., 26.),
+        _ => (26., 20.),
+    };
+    let color = match d.eq_color {
+        1 => st.pal.accent,
+        2 => st.pal.text,
+        _ => music_color(st),
+    };
+    let down = f.down;
+    if position == 0 {
+        f.gap(8.);
+    }
+    f.add(if down { h } else { w }, |ui, r| ui.out.wave = Some((r.center(if down { w.min(32.) } else { w }, h), color)));
+    if position != 0 {
+        f.gap(8.);
+    }
+}
 
 fn song(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
     let c = ui.c;
@@ -1243,7 +1281,12 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
                 let mut r = r.center(w, 30.0);
                 ui.plate(r, 15., if expanded { c.accent.alpha(0.18) } else { c.card });
                 ui.spot(r, &label, 15., Act::Choose(a));
-                ui.p.icon(a.glyph(), r.cut_left(30.), 13., if a == crate::activity::Activity::Share { c.warn } else { c.text });
+                let badge = r.cut_left(30.);
+                if a == crate::activity::Activity::Music && !st.cfg.general.everyday.hide_eq && st.music().is_some_and(|t| t.playing) {
+                    ui.out.wave = Some((badge.center(19., 16.), music_color(st)));
+                } else {
+                    ui.p.icon(a.glyph(), badge, 13., if a == crate::activity::Activity::Share { c.warn } else { c.text });
+                }
                 if expanded {
                     ui.text(&label, r, 12., 600, c.text);
                 }
@@ -1259,6 +1302,25 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
         Pill::Live(a) => {
             use crate::activity::Activity::*;
             let (label, _, fraction) = a.detail(st);
+            if let Notice(id) = a {
+                if let Some(note) = st.note(id).filter(|_| st.can_browse()) {
+                    let all = st.carousel();
+                    let index = all.iter().position(|item| *item == a).unwrap_or_default() + 1;
+                    let text = if smooth_core::codes::find(&note.body).is_none() { note.body.replace(['\r', '\n'], " ") } else { "Login code".to_owned() };
+                    let width = (ctx.w * 0.21).clamp(140., 260.);
+                    f.gap(12.);
+                    f.add(28., |ui, r| ui.p.icon(g::BELL, r, 15., c.accent));
+                    f.gap(4.);
+                    f.add(width, |ui, r| {
+                        ui.text(&label, rect(r.x, r.cy() - 18., r.w, 18.), 12.5, 600, c.text);
+                        ui.text(&text, rect(r.x, r.cy(), r.w, 17.), 11.5, 400, c.dim);
+                    });
+                    f.gap(8.);
+                    f.text(&format!("{index}/{}", all.len()), 11., 600, c.dim);
+                    f.gap(14.);
+                    return;
+                }
+            }
             f.gap(14.);
             f.add(30., |ui, r| {
                 let col = if matches!(a, Share | Recording(_)) {
@@ -1352,6 +1414,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                 });
             }
             f.gap(8.0);
+            meter(f, st, 1);
             f.add(30.0, |ui, r| {
                 let r = r.center(30.0, 30.0);
                 match &st.cover {
@@ -1359,22 +1422,32 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                     None => ui.picture(&IconRef::App(t.app.clone()), r),
                 }
             });
+            meter(f, st, 2);
             f.gap(10.0);
             let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
-            let shown = w.clamp(60.0, 210.0);
+            let shown = w.clamp(94.0, 210.0);
             let Some(keys) = st.keys.filter(|k| k.monitor == ctx.monitor && st.cfg.pill.keys) else {
                 if singing(st) {
-                    f.add(LYRIC.min(ctx.w * 0.16), |ui, r| sung(ui, st, t, r));
+                    f.add((ctx.w * 0.16).clamp(94., LYRIC), |ui, r| sung(ui, st, t, r));
                 } else {
                     f.add(shown, |ui, r| song(ui, st, t, r));
                 }
-                f.gap(14.0);
-                f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
+                meter(f, st, 0);
                 f.gap(16.0);
                 return;
             };
-            // The keys take the place of the wave, and what else they need from the title. If too little is left of that, all of it.
-            let room = keys.width - COVER;
+            // Measure the trailing meter before sharing the remaining space with the transport.
+            let start = f.x;
+            let tail = if st.cfg.general.everyday.hide_eq || st.cfg.general.everyday.eq_pos != 0 {
+                0.
+            } else {
+                8. + match st.cfg.general.everyday.eq_size {
+                    1 => 20.,
+                    2 => 38.,
+                    _ => 26.,
+                }
+            };
+            let room = keys.width - start - tail;
             let left = room - 3.0 * KEY - 14.0;
             let step = if left >= 84.0 {
                 f.add(left, |ui, r| song(ui, st, t, r));
@@ -1397,6 +1470,10 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                         ui.spot(r, label, 0.0, Act::None).glow = None;
                     }
                 });
+            }
+            if tail > 0. {
+                f.x = keys.width - tail - 6.;
+                meter(f, st, 0);
             }
             f.x = keys.width;
         }
@@ -1624,6 +1701,7 @@ fn brief(f: &mut Flow, st: &State, what: Pill) {
         Pill::Media => {
             let Some(t) = &st.track else { return };
             f.gap(8.0);
+            meter(f, st, 1);
             f.add(30.0, |ui, r| {
                 let r = r.center(30.0, 30.0);
                 match &st.cover {
@@ -1631,6 +1709,7 @@ fn brief(f: &mut Flow, st: &State, what: Pill) {
                     None => ui.picture(&IconRef::App(t.app.clone()), r),
                 }
             });
+            meter(f, st, 2);
             if st.cfg.pill.progress && t.duration > 0.0 {
                 f.gap(5.0);
                 f.add(2.0, |ui, r| {
@@ -1639,8 +1718,7 @@ fn brief(f: &mut Flow, st: &State, what: Pill) {
                     ui.p.fill(rect(r.x, r.y, (r.w * (t.now() / t.duration) as f32).max(2.0), r.h), 1.0, music_color(st));
                 });
             }
-            f.gap(6.0);
-            f.add(18.0, |ui, r| ui.out.wave = Some((r.center(26.0, 18.0), music_color(st))));
+            meter(f, st, 0);
             f.gap(9.0);
         }
         Pill::Timer => {

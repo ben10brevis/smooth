@@ -21,7 +21,15 @@ const EVENTS: usize = 4;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
-    [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
+    [
+        (h.stash, Tab::Stash),
+        (h.todo || st.tab == Tab::Todo || st.live.daily.editing || st.cfg.general.everyday.search, Tab::Todo),
+        (h.notifications || st.tab == Tab::Notes || st.cfg.general.everyday.summary, Tab::Notes),
+    ]
+    .into_iter()
+    .filter(|t| t.0)
+    .map(|t| t.1)
+    .collect()
 }
 fn has_lyrics(st: &State) -> bool {
     st.cfg.pill.lyrics && st.music().is_some()
@@ -179,7 +187,7 @@ pub fn draw(ui: &mut Ui) {
         let mut list = a.cut_top(height);
         a.cut_top(10.0);
         if on == Tab::Todo {
-            ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
+            ui.field(list.cut_bottom(36.0), Field::Todo, if st.live.daily.editing { "Quick note · saves on close" } else { tr("Add a to-do") }, Some(g::ADD), 13.0);
             list.cut_bottom(6.0);
         }
         let rows = rows(st, on);
@@ -511,6 +519,9 @@ pub fn body(ui: &mut Ui) {
                 }
                 r.cut_left(10.0);
                 ui.icon_button(r.cut_right(30.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::TodoDelete(i));
+                if st.cfg.general.everyday.notes && !t.done && !st.private() {
+                    ui.icon_button(r.cut_right(30.).center(26., 26.), g::PIN, "Pin to desktop notes", Act::Daily(crate::daily::Action::PinNote(i)));
+                }
                 ui.text(&t.text, r, 13.0, 400, if t.done { c.faint } else { c.text });
             }
         }
@@ -667,6 +678,14 @@ pub fn day(ui: &mut Ui) {
             ui.icon_button(r.cut_right(32.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::EventDelete(*k));
         }
         if let Some(link) = link.as_ref().filter(|_| !past) {
+            if st.cfg.general.everyday.meeting && r.w > 240. {
+                ui.icon_button(r.cut_right(28.), g::CAMERA, "Camera settings", Act::Url("ms-settings:camera".into()));
+                ui.icon_button(r.cut_right(28.), g::MIC, "Microphone settings", Act::Url("ms-settings:sound".into()));
+                let mins = (list[i].0 - st.now + 59) / 60;
+                if (1..=60).contains(&mins) {
+                    ui.center(&format!("{mins}m"), r.cut_right(38.), 12., 600, c.accent);
+                }
+            }
             let w = ui.p.measure(tr("Join"), 12.5, 600) + 22.0;
             ui.button(r.cut_right(w + 5.0).center(w, 26.0), None, tr("Join"), Kind::Normal, Act::Join(link.clone())).detail = title.clone();
             r.cut_right(6.0);
@@ -762,7 +781,7 @@ mod tests {
     fn every_event_of_a_full_day_can_be_reached() {
         let easel = Easel::new();
         let mut st = state();
-        st.own = (8..15).map(|h| smooth_core::store::OwnEvent { title: "Lunch".into(), start: st.day.at(h * 60) }).collect();
+        st.own = (8..15).map(|h| smooth_core::store::OwnEvent { reminder: false, title: "Lunch".into(), start: st.day.at(h * 60) }).collect();
         let ctx = screen(1080.0);
         let (list, total) = easel.draw(&st, ctx, size(&st, ctx), draw).day.unwrap();
         assert_eq!((list.h, total), (4.0 * EVENT, 7.0 * EVENT));
@@ -794,7 +813,7 @@ mod tests {
         let mut st = state();
         // Six weeks, and more on that day than is ever shown.
         st.day = smooth_core::date::Date::new(2026, 8, 14);
-        st.own = (8..14).map(|h| smooth_core::store::OwnEvent { title: "Lunch".into(), start: st.day.at(h * 60) }).collect();
+        st.own = (8..14).map(|h| smooth_core::store::OwnEvent { reminder: false, title: "Lunch".into(), start: st.day.at(h * 60) }).collect();
         st.track = Some(smooth_platform::media::Track {
             app: String::new(),
             title: "Song".into(),

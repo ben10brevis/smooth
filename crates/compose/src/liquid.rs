@@ -128,6 +128,8 @@ float4 PSMain(VSOut i) : SV_Target {
     float bevelW = clamp(min(halfSize.x, halfSize.y) * 0.24, 10.0, 22.0) * uTint.y;
     float bevelT = saturate(1.0 - edgeDist / bevelW);
     float lens = pow(bevelT, 2.1);
+    float curve=fmod(uAccent.w,2.0);
+    lens*=1.+curve*bevelT*(1.-bevelT)*1.45;
     float2 off = nrm * (uGlass.x * lens) * invScreen;
     float2 ca  = nrm * (uGlass.y * 0.45 * lens) * invScreen;
 
@@ -151,6 +153,11 @@ float4 PSMain(VSOut i) : SV_Target {
     }
     float density = saturate(uTint.w + (m==2 || m==6 ? .08 : 0));
     density += (1.0 - density) * uBackdrop.x * smoothstep(0.14,0.96,risk) * 0.36;
+    [branch] if(uAccent.w>=2.0 && uTint.w>0.){
+        float3 detail=gDesktop.SampleLevel(gLinear,baseUv,0).rgb;
+        float clutter=smoothstep(.04,.38,abs(Lum(detail)-Lum(refr)));
+        density+=(1.-density)*clutter*.48;
+    }
     float3 underlay = lerp(refr, base, density);
     float3 glass = lerp(underlay, MacGlassFill(base, dark), uTint.x);
     // Constrain the brightest channel, including saturated application colours.
@@ -173,6 +180,7 @@ float4 PSMain(VSOut i) : SV_Target {
     spec += uPointer.z * 0.23 * exp(-dot(delta, delta) / 12500.0) * exp(-edgeDist * 0.26);
     // A restrained cool spectral reflection follows the bevel, even over a plain desktop.
     float3 sheen = lerp(float3(0.12,0.58,1.0),float3(0.65,0.28,1.0),diagBot);
+    glass += curve*sheen*.06*bevelT*diagTop*uGlass.w;
     glass += sheen * saturate(uGlass.y / 6.0) * lens * (0.025 + 0.075 * dark) * uGlass.w;
     hairline*=1.+uBackdrop.z*(risk-.35);glass*=1.-uBackdrop.w*.085*smoothstep(-14.,-2.,sd);glass += (kitInner * 0.39 + spec + hairline * 0.65) * uGlass.w;
 
@@ -193,6 +201,8 @@ pub struct GlassParams {
     pub accent: [f32; 4],
     pub tint: f32,
     pub underlay: f32,
+    pub curved: bool,
+    pub context: bool,
     pub material: u8,
     pub borders: bool,
     pub depth: bool,
@@ -207,6 +217,8 @@ impl Default for GlassParams {
             chroma: 2.0,
             blur: 7.0,
             underlay: 0.78,
+            curved: false,
+            context: false,
             material: 0,
             borders: false,
             depth: false,
@@ -505,7 +517,7 @@ impl LiquidEngine {
                 rect: [x, y, w as f32, h as f32],
                 screen: [*sw as f32, *sh as f32, radius, if dark { 1.0 } else { 0.0 }],
                 glass: [p.refraction, p.chroma, p.blur, p.edge_rim],
-                accent: p.accent,
+                accent: [p.accent[0], p.accent[1], p.accent[2], (p.curved as u8 + 2 * p.context as u8) as f32],
                 pointer: p.pointer,
                 tint: [p.tint, p.thickness, p.adaptive, p.underlay],
                 backdrop: [if p.adaptive_backdrop { 1. } else { 0. }, p.material as f32, p.borders as u8 as f32, p.depth as u8 as f32],
@@ -575,7 +587,7 @@ fn backdrop_preserves_contrast_on_light_dark_and_striped_desktops() {
         for material in 0..=6 {
             for dark in [true, false] {
                 for (underlay, blur) in [(0., 3.5), (0.6, 6.), (0.78, 9.), (0.86, 16.)] {
-                    let params = GlassParams { material, borders: material > 0, depth: material > 0, underlay, blur, tint: 0., ..Default::default() };
+                    let params = GlassParams { curved: material > 0, context: material > 0, material, borders: material > 0, depth: material > 0, underlay, blur, tint: 0., ..Default::default() };
                     engine
                         .render_rect_with((0., 0.), (96, 96), 16., dark, params, |pixels| {
                             for pixel in pixels.rows().nth(48).unwrap()[32 * 4..64 * 4].as_chunks::<4>().0 {

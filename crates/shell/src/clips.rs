@@ -128,6 +128,12 @@ impl App {
     }
     /// A download is complete: offer it, to be opened or dragged away.
     pub fn downloaded(&mut self, d: smooth_platform::downloads::Download) {
+        if self.st.cfg.general.everyday.recent && !self.st.private() {
+            let v = &mut self.st.live.daily.downloads;
+            v.retain(|p| p != &d.path);
+            v.insert(0, d.path.clone());
+            v.truncate(16);
+        }
         if !self.st.cfg.alerts.downloads || self.quiet() || !self.st.cfg.alerts.in_pill {
             return;
         }
@@ -471,7 +477,7 @@ impl App {
     // Dragging it into another program.
 
     pub fn take_out(&mut self, id: u64, scale: f32) {
-        let Some(item) = self.st.stash.get(id).cloned() else { return };
+        let Some(item) = crate::daily::drag_item(&self.st, id) else { return };
         let load = match &item.kind {
             StashKind::Text(t) | StashKind::Code { code: t, .. } => Load::Text(t.clone()),
             StashKind::Files(f) => Load::Files(f.clone()),

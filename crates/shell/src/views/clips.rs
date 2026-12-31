@@ -307,6 +307,16 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
         }
         StashKind::Files(f) => more.extend(f.first().map(|f| (g::FOLDER, tr("Show in folder"), Act::Reveal(f.clone())))),
         StashKind::Text(_) => {
+            if st.cfg.general.everyday.actions && !st.private() {
+                if let StashKind::Text(t) = &i.kind {
+                    if let Some((name, url)) = crate::daily::contact(t) {
+                        more.push((g::GLOBE, name, Act::Url(url)));
+                    }
+                    if let Some(c) = i.color() {
+                        more.push((g::BRUSH, "Copy RGB", Act::Copy(format!("rgb({}, {}, {})", (c.r * 255.).round(), (c.g * 255.).round(), (c.b * 255.).round()))));
+                    }
+                }
+            }
             more.extend(i.link().map(|l| (g::GLOBE, tr("Open link"), Act::Url(l.into()))));
             more.extend(i.link().filter(|_| !st.peek).map(|_| (g::QR, tr("QR code"), Act::Peek)));
         }

@@ -196,7 +196,7 @@ pub fn personal(w: &What) -> bool {
 }
 pub fn local_query(q: &str) -> bool {
     let q = q.trim().to_lowercase();
-    ["clip", "notes"].iter().any(|k| q == *k || q.starts_with(&format!("{k} ")))
+    q.starts_with("remind me to ") || ["clip", "notes"].iter().any(|k| q == *k || q.starts_with(&format!("{k} ")))
 }
 impl App {
     fn restore_open(&mut self, layout: crate::desktop::Layout) {

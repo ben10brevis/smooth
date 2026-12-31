@@ -235,6 +235,8 @@ pub struct Todo {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OwnEvent {
+    #[serde(default)]
+    pub reminder: bool,
     pub title: String,
     pub start: i64,
 }

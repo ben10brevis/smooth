@@ -129,6 +129,7 @@ pub enum Tick {
     /// The sliders for the place and the size of the bar are at rest.
     Settled,
     Display,
+    Browse,
     Trim,
     /// The second click of a double click on a tray icon did not come.
     TrayClick,
@@ -580,7 +581,7 @@ impl App {
         wins::watch(a.link.post(Msg::Windows));
         wins::watch_xbox(a.link.post(Msg::Xbox));
         os::privacy::watch(a.link.post(Msg::InUse));
-        if a.st.cfg.alerts.downloads {
+        if a.st.cfg.alerts.downloads || a.st.cfg.general.everyday.download || a.st.cfg.general.everyday.recent {
             os::downloads::watch(a.link.post(Msg::Downloaded), a.link.post(Msg::Downloading));
         }
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
@@ -676,6 +677,9 @@ impl App {
         if self.dirty != 0 {
             if self.dirty & topic::TRAY != 0 {
                 self.check_tray();
+            }
+            if self.st.cfg.general.everyday.summary {
+                self.tally();
             }
             self.tell();
             self.aside();
@@ -793,7 +797,7 @@ impl App {
     }
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
-        if self.st.live.selected.is_some_and(|a| !self.st.activities().contains(&a)) {
+        if self.st.live.selected.is_some_and(|a| !self.st.carousel().contains(&a)) {
             self.st.live.selected = None;
         }
         self.media_keys();
@@ -801,9 +805,12 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        if let Some(ms) =
-            measure_every(matches!(self.panel(), Some(What::Settings(Page::Desktop))) || self.st.live.canvas || self.shows(Island::meter), widget.is_some_and(Island::meter), self.game, self.looks)
-        {
+        if let Some(ms) = measure_every(
+            self.st.cfg.general.everyday.network || matches!(self.panel(), Some(What::Settings(Page::Desktop))) || self.st.live.canvas || self.shows(Island::meter),
+            widget.is_some_and(Island::meter),
+            self.game,
+            self.looks,
+        ) {
             if !self.waiting(Tick::Stats) {
                 self.after(Tick::Stats, ms);
             }
@@ -819,7 +826,8 @@ impl App {
             self.after(Tick::Clock, 0);
         }
         self.look_at_devices();
-        let mixing = self.st.cfg.general.desktop.rings
+        let mixing = self.st.cfg.general.everyday.volume
+            || self.st.cfg.general.desktop.rings
             || match self.panel() {
                 Some(What::Windows(_)) => self.st.cfg.general.desktop.previews,
                 Some(What::Quick(Quick::Sound)) => true,
@@ -864,6 +872,7 @@ impl App {
             );
         } else if (card || self.progress()) && playing
             || self.st.live.canvas
+            || self.st.cfg.general.everyday.download && self.st.live.download.is_some()
             || self.st.cfg.general.desktop.cycle && self.st.activities().len() > 1
             || self.st.code.is_some()
             || (self.st.cfg.alerts.activities && (self.st.live.ticking() || self.st.notes.iter().any(|n| n.tools.stop.is_some() || n.tools.end.is_some())))
@@ -891,9 +900,7 @@ impl App {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
         }
-        // Also during a game: a screen that it covers shows no wave, and the others are still looked at. While the keys of
-        // the music are there, the wave is only away for a moment.
-        let wave = self.st.keys.is_some() || self.screens.iter().any(|s| s.has_wave());
+        let wave = !self.st.cfg.general.everyday.hide_eq && self.screens.iter().any(|s| s.has_wave());
         let dance = self.visible && playing && !self.motion.reduced && !self.st.saving() && wave;
         let player = self.st.track.as_ref().filter(|_| dance).map(|t| t.app.clone());
         if player != self.listening {
@@ -1116,6 +1123,10 @@ impl App {
                 self.dirty |= topic::POWER;
             }
             Tick::Devices => {
+                if self.st.cfg.general.everyday.devices {
+                    let link = self.link.clone();
+                    util::thread("Removable drives", move || link.send(Msg::Drives(crate::daily::removable())));
+                }
                 let _ = self.to.net.send(net::Cmd::Devices);
                 // A headset only tells its battery some time after it has connected.
                 let secs = if std::mem::take(&mut self.devices.fresh) { 15 } else { 600 };
@@ -1195,8 +1206,19 @@ impl App {
             // Not while Explorer still has a screen to go.
             Tick::Rooms if !taskbar::calm(Duration::from_millis(100)) => self.after(Tick::Rooms, 100),
             Tick::Rooms => self.rooms.follow(),
+            Tick::Browse => {
+                if matches!(self.hover, Some((_, Slot::Bar(Island::Pill), _))) {
+                    self.after(Tick::Browse, 1500);
+                } else {
+                    self.st.live.selected = None;
+                    self.dirty |= topic::PILL;
+                }
+            }
             Tick::Trim => {
                 if self.shown.panel.is_none() {
+                    if self.st.cfg.general.everyday.trim {
+                        self.st.icons.borrow_mut().retain(|k, v| v.is_none() || !k.starts_with("preview:"));
+                    }
                     self.thin_out();
                     self.gfx.trim();
                     util::give_back();
@@ -1335,6 +1357,11 @@ impl App {
                     }
                 }
             }
+            Ev::Volumes => {
+                if self.st.cfg.general.everyday.devices {
+                    self.device_came(400);
+                }
+            }
             Ev::Power => {
                 if self.power() {
                     self.refresh_power();
@@ -1453,12 +1480,12 @@ impl App {
     }
     /// The rings for batteries hear at once who comes and goes. What is left in them is read now and then, while they are seen.
     fn look_at_devices(&mut self) {
-        let on = (self.st.cfg.status.devices || self.st.cfg.alerts.activities) && self.visible;
+        let on = (self.st.cfg.general.everyday.devices || self.st.cfg.status.devices || self.st.cfg.alerts.activities) && self.visible;
         if on != self.devices.watched {
             (self.devices.watched, self.devices.next) = (on, Instant::now());
             let _ = self.to.net.send(net::Cmd::WatchDevices(on));
         }
-        if on && self.shows(|i| i == Island::Status || (i == Island::Pill && self.st.cfg.alerts.activities)) && !self.game {
+        if on && (self.st.cfg.general.everyday.devices || self.shows(|i| i == Island::Status || (i == Island::Pill && self.st.cfg.alerts.activities))) && !self.game {
             self.at(Tick::Devices, self.devices.next);
         } else {
             self.cancel(Tick::Devices);
@@ -1588,6 +1615,11 @@ impl App {
         smooth_core::tasks::used(&mut self.recent, if own { front } else { h });
         if self.st.active != h {
             self.screen_time();
+            if self.st.cfg.general.everyday.restore && !self.st.private() && self.st.owner.contains_key(&self.st.active) {
+                if let Some(pos) = wins::geometry(self.st.active) {
+                    self.st.live.daily.positions.insert(self.st.active, pos);
+                }
+            }
             self.st.active = h;
             self.focus_profile();
             self.st.live.tint = None;
@@ -1630,6 +1662,21 @@ impl App {
     pub fn message(&mut self, m: Msg) {
         let st = &mut self.st;
         match m {
+            Msg::ConnectionTime(v) => {
+                st.live.daily.measuring = false;
+                st.live.daily.latency = v;
+                self.dirty |= topic::STATS;
+            }
+            Msg::Drives(mask) => {
+                if st.cfg.general.everyday.devices && !st.private() {
+                    if let Some(old) = st.live.daily.drives.replace(mask) {
+                        let added = mask & !old;
+                        if added != 0 {
+                            self.hint(g::FOLDER, &format!("Removable drive {}:", (b'A' + added.trailing_zeros() as u8) as char), "Connected");
+                        }
+                    }
+                }
+            }
             Msg::Key(k) => self.key(k),
             Msg::Players(players) => {
                 st.players = players;
@@ -1660,10 +1707,24 @@ impl App {
             Msg::Levels(v) => {
                 let playing = st.track.as_ref().is_some_and(|t| t.playing);
                 let Some(v) = active_levels(self.listening.is_some(), playing, v) else { return };
+                let d = &st.cfg.general.everyday;
+                let gain = match d.eq_gain {
+                    1 => 0.7,
+                    2 => 1.45,
+                    _ => 1.,
+                };
+                let v = v.map(|x| (x * gain).clamp(0., 1.));
                 st.levels = v;
                 let flat = v == [0.0; os::audio::BANDS];
                 for s in self.screens.iter().filter(|s| flat || s.has_wave()) {
-                    s.levels(&v, Duration::from_millis(60));
+                    s.levels(
+                        &v,
+                        Duration::from_millis(match d.eq_speed {
+                            1 => 38,
+                            2 => 120,
+                            _ => 60,
+                        }),
+                    );
                 }
             }
             Msg::Sound(mut s) => {
@@ -1682,7 +1743,7 @@ impl App {
                     let there = std::mem::replace(&mut self.output, self.st.sound.device.clone());
                     if let Some(d) = self.st.sound.devices.iter().find(|d| !there.is_empty() && d.id != there && d.id == self.st.sound.device) {
                         let (glyph, name) = (if d.headphones { g::HEADPHONES } else { g::SPEAKER }, d.name.clone());
-                        self.hint(glyph, &name, "");
+                        self.hint(glyph, &name, if self.st.cfg.general.everyday.devices { "Connected" } else { "" });
                     }
                     if turned && self.bubble.1.volume(Instant::now()) {
                         self.instead_of_bubble();
@@ -1705,7 +1766,7 @@ impl App {
                     n.keep_switches(&st.net);
                 }
                 if st.net != n {
-                    if st.cfg.alerts.activities && !st.private() {
+                    if (st.cfg.alerts.activities || st.cfg.general.everyday.devices) && !st.private() {
                         if let Some(d) = n.devices.iter().find(|d| d.connected && !st.net.devices.iter().any(|old| old.container == d.container && old.connected)) {
                             st.hint = Some(Hint {
                                 glyph: g::BLUETOOTH,
@@ -1831,6 +1892,9 @@ impl App {
                 }
             }
             Msg::Stats(s, top) => {
+                if st.cfg.general.everyday.network {
+                    st.live.daily.sample(Instant::now(), st.now.div_euclid(86400), s.up + s.down);
+                }
                 let was = views::bar::meters(st);
                 st.cpu.push_back(s.cpu);
                 st.traffic.push_back((s.down as f32, s.up as f32));
@@ -1855,7 +1919,7 @@ impl App {
             Msg::Copied(c) => self.copied(c),
             Msg::Brought(all, text) => self.brought(all, text),
             Msg::Downloading((name, size, speed)) => {
-                if st.cfg.alerts.activities && st.cfg.alerts.downloads && !st.private() {
+                if (st.cfg.general.everyday.download || st.cfg.alerts.activities && st.cfg.alerts.downloads) && !st.private() {
                     if size != 0 {
                         st.live.download = Some((Instant::now(), name, size, speed));
                     } else if st.live.download.as_ref().is_some_and(|(_, n, _, _)| *n == name) {
@@ -1983,8 +2047,15 @@ impl App {
                 st.names.insert(exe, name);
                 self.dirty |= topic::APPS | topic::STATS;
             }
+            Msg::Modified(v) => {
+                if st.cfg.general.everyday.recent && !st.private() {
+                    st.live.daily.modified = v;
+                    self.dirty |= topic::VIEW;
+                }
+            }
             Msg::Recent(v) => {
                 st.recent = v;
+                self.dirty |= topic::VIEW;
                 self.dirty |= topic::SEARCH;
             }
             Msg::Files(q, v) => {
@@ -2574,7 +2645,17 @@ impl App {
         // Older windows are at the back.
         let new: Vec<isize> = list.iter().rev().map(|w| w.hwnd).filter(|h| !st.opened.contains(h)).collect();
         st.opened.extend(new);
+        st.track_closed(&owner);
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        if st.cfg.general.everyday.restore && !st.private() {
+            for w in &st.wins {
+                if !w.minimized && (w.hwnd == st.active || !st.live.daily.positions.contains_key(&w.hwnd)) {
+                    if let Some(pos) = wins::geometry(w.hwnd) {
+                        st.live.daily.positions.insert(w.hwnd, pos);
+                    }
+                }
+            }
+        }
         self.recent.retain(|h| wins::exists(*h));
         for h in self.switch_all.clone() {
             if !self.st.wins.iter().any(|w| w.hwnd == h) {
@@ -2778,6 +2859,15 @@ impl App {
             } else {
                 self.st.live.charging = None;
             }
+            if let (Some(old), Some(new)) = (before, b) {
+                let d = &self.st.cfg.general.everyday;
+                let threshold = d.threshold;
+                if matches!(threshold, 80 | 90 | 100) && new.plugged && old.percent < threshold && new.percent >= threshold {
+                    self.hint(g::BATTERY[9], &format!("Battery reached {}%", new.percent), "");
+                } else if d.devices && new.plugged != old.plugged {
+                    self.hint(g::BATTERY[9], if new.plugged { "Power connected" } else { "On battery" }, "");
+                }
+            }
             self.st.battery = b;
             self.dirty |= topic::POWER;
         }
@@ -2927,6 +3017,9 @@ impl App {
     }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
+        if matches!(w, What::Widget(Island::Network)) && self.st.cfg.general.everyday.latency {
+            self.measure_connection();
+        }
         self.watch(Some(w));
         self.st.live.mix = None;
         self.st.mixer = false;
@@ -3043,7 +3136,7 @@ impl App {
         self.soft = false;
         self.switch_cursor = None;
         self.dirty |= topic::VIEW;
-        self.later(Tick::Trim, 5000);
+        self.later(Tick::Trim, if self.st.cfg.general.everyday.trim { 1500 } else { 5000 });
         if back {
             self.hand_back();
         }
@@ -3109,6 +3202,10 @@ impl App {
         self.cancel(Tick::Tip);
         self.show_focus(None);
         match what {
+            What::Menu(Menu::RecentFiles) if self.st.cfg.general.everyday.recent && !self.st.private() => {
+                jobs::recent(&self.link);
+                jobs::modified(&self.link);
+            }
             What::Menu(Menu::Power) => self.st.can_hibernate = util::session::can_hibernate(),
             What::Menu(Menu::Adapter) => self.st.adapters = stats::adapters(),
             _ => {}
@@ -3147,6 +3244,7 @@ impl App {
             notify::Event::All(v, new) => {
                 self.st.notes_denied = false;
                 self.st.notes = v;
+                self.st.live.daily.missed.retain(|id| self.st.notes.iter().any(|n| n.id == *id));
                 // Redact login codes in notification history after offering the original once.
                 if !new.is_empty() {
                     self.banner.told(Instant::now());
@@ -3164,6 +3262,15 @@ impl App {
                         !(self.st.cfg.general.desktop.rules.contains_key(&n.aumid) || n.tools.end.is_some() || smooth_core::codes::find(&format!("{} {}", n.title, n.body)).is_some())
                     });
                 }
+                if self.st.cfg.general.everyday.summary && !self.st.private() && crate::daily::away(&self.st) {
+                    let d = &mut self.st.live.daily;
+                    d.away = true;
+                    for n in &fresh {
+                        if !d.missed.contains(&n.id) && d.missed.len() < 200 {
+                            d.missed.push(n.id);
+                        }
+                    }
+                }
                 for n in fresh.into_iter().rev() {
                     self.toast(n);
                 }
@@ -3173,7 +3280,7 @@ impl App {
             }
         }
         self.banners();
-        self.dirty |= topic::NOTES;
+        self.dirty |= topic::NOTES | topic::PILL;
     }
     /// What we show needs no banner of Windows. While we may not read it, there is only the banner.
     fn banners(&self) {
@@ -3187,7 +3294,8 @@ impl App {
         self.st.private() || (self.st.cfg.alerts.quiet_shared && os::privacy::shared())
     }
     pub fn quiet(&self) -> bool {
-        matches!(self.st.live.profile, Some(2 | 3))
+        self.st.cfg.general.everyday.summary && crate::daily::away(&self.st)
+            || matches!(self.st.live.profile, Some(2 | 3))
             || self.st.cfg.general.scheduled && crate::desktop::quiet_hours(util::local_now())
             || self.st.cfg.alerts.do_not_disturb
             || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
@@ -3611,12 +3719,19 @@ impl App {
     /// Tell about what will begin, for whoever wants that.
     fn remind(&mut self, last: i64) {
         let (st, before) = (&self.st, self.st.cfg.home.remind_minutes * 60);
+        if !self.shared() {
+            if let Some(e) = st.own.iter().find(|e| e.reminder && smooth_core::date::soon(e.start, 0, last, st.now)) {
+                let title = e.title.clone();
+                self.say_long(&title, "Reminder", To::Event(None));
+                return;
+            }
+        }
         if before == 0 || self.shared() {
             return;
         }
         let events = st.events.iter().filter(|e| !e.all_day).map(|e| (e.start, &e.title, e.place.as_str(), &e.link));
         // Without a time they are kept at midnight.
-        let own = st.own.iter().filter(|e| smooth_core::date::minutes(e.start) != 0).map(|e| (e.start, &e.title, "", &None));
+        let own = st.own.iter().filter(|e| !e.reminder && smooth_core::date::minutes(e.start) != 0).map(|e| (e.start, &e.title, "", &None));
         let due = events.chain(own).filter(|e| smooth_core::date::soon(e.0, before, last, st.now)).min_by_key(|e| e.0);
         let Some((title, link, when)) = due.map(|(start, title, place, link)| (title.clone(), link.clone(), [&st.clock(smooth_core::date::minutes(start)), place].join("  "))) else { return };
         let _ = unsafe { windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK) };
@@ -3668,6 +3783,21 @@ impl App {
         let now = self.st.cfg.clone();
         if was == now {
             return;
+        }
+        if !now.general.everyday.shelf {
+            self.st.live.daily.shelf.clear();
+        }
+        if !now.general.everyday.restore {
+            self.st.live.daily.closed = None;
+            self.st.live.daily.pending = None;
+            self.st.live.daily.positions.clear();
+        }
+        if !now.general.everyday.recent {
+            self.st.live.daily.downloads.clear();
+            self.st.live.daily.modified.clear();
+        }
+        if !now.general.everyday.summary {
+            self.st.live.daily.missed.clear();
         }
         if self.st.live.canvas && was.general.desktop != now.general.desktop {
             crate::canvas::configure(&self.st);
@@ -3747,12 +3877,13 @@ impl App {
             media::quiet(&now.pill.quiet);
             let _ = self.to.media.send(media::Cmd::Sessions);
         }
-        if !now.alerts.downloads || !now.alerts.activities {
+        if !now.general.everyday.download && (!now.alerts.downloads || !now.alerts.activities) {
             self.st.live.download = None;
         }
-        if was.alerts.downloads != now.alerts.downloads {
+        let watching = |c: &Config| c.alerts.downloads || c.general.everyday.download || c.general.everyday.recent;
+        if watching(&was) != watching(&now) {
             os::downloads::stop();
-            if now.alerts.downloads {
+            if watching(&now) {
                 os::downloads::watch(self.link.post(Msg::Downloaded), self.link.post(Msg::Downloading));
             }
         }

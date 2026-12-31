@@ -150,6 +150,23 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     }
     let mut v = vec![];
     let lower = q.to_lowercase();
+    let d = &st.cfg.general.everyday;
+    if d.remind && lower.starts_with("remind me to ") {
+        if !st.private() {
+            if let Some((title, start)) = crate::daily::reminder(&q[13..], st.now) {
+                let when = format!("{} · {}", smooth_core::date::Date::of(start).key(), st.clock(smooth_core::date::minutes(start)));
+                v.push(hit(&title, &when, IconRef::Glyph(g::CLOCK), "Set reminder", Act::Daily(crate::daily::Action::Reminder(title.clone(), start)), 1200));
+            }
+        }
+        return v;
+    }
+    if d.restore && lower == "reopen" && !st.private() {
+        if let Some((id, _)) = &st.live.daily.closed {
+            v.push(hit(&st.app_name(id), "Reopen last app", IconRef::App(id.clone()), "Restore", Act::Daily(crate::daily::Action::Reopen), 1200));
+            return v;
+        }
+    }
+
     if let Some(answer) = convert(&lower) {
         return vec![hit(&answer, q, IconRef::Glyph(g::CALC), "Conversion", Act::Copy(answer.clone()), 1100)];
     }
@@ -280,6 +297,17 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
                 let id = st.owner.get(&w.hwnd).cloned().unwrap_or_default();
                 v.push(hit(&w.title, &st.app_name(&id), IconRef::App(id), tr("Open window"), Act::Window(w.hwnd), s - 70));
             }
+        }
+    }
+    if d.search && !st.private() && lower.chars().count() >= 3 {
+        for item in st.stash.items.iter().take(60).filter(|i| !matches!(i.kind, smooth_core::stash::StashKind::Code { .. })) {
+            let title = crate::views::clips::title(item);
+            if title.to_lowercase().contains(&lower) {
+                v.push(hit(&title, "Copy from clipboard", IconRef::Glyph(g::COPY), "Clipboard", Act::StashCopy(item.id), 350));
+            }
+        }
+        for t in st.todos.iter().filter(|t| !t.done && t.text.to_lowercase().contains(&lower)).take(5) {
+            v.push(hit(&t.text, "Open tasks", IconRef::Glyph(g::TODO), "To do", Act::Daily(crate::daily::Action::Tasks), 350));
         }
     }
     if let Some(u) = search::as_url(q) {

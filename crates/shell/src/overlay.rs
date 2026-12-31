@@ -227,6 +227,7 @@ pub struct Overlay {
     feeler: SpriteVisual,
     /// One piece of glass from side to side, under the islands.
     joins: Vec<Glass>,
+    idle_saving: bool,
     adaptive: bool,
     band: Option<Glass>,
     /// A window fills this screen, up to the bar.
@@ -334,6 +335,7 @@ impl Overlay {
             _target: target,
             feeler,
             joins: vec![],
+            idle_saving: false,
             adaptive: false,
             band: None,
             line: None,
@@ -456,7 +458,8 @@ impl Overlay {
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st), self.edge.inward(-1.0))?;
         self.studio = st.cfg.look.studio.clone();
         self.studio.stretch &= st.moves();
-        self.adaptive = st.cfg.general.desktop.adaptive;
+        self.idle_saving = st.cfg.general.everyday.idle;
+        self.adaptive = self.idle_saving || st.cfg.general.desktop.adaptive;
         self.reflect = st.cfg.general.reflect;
         self.quick_layer = st.cfg.quick.background_layer;
         self.materials = Island::ALL.iter().filter_map(|i| Some((*i, *st.cfg.general.materials.get(&format!("{i:?}"))?))).collect();
@@ -465,6 +468,8 @@ impl Overlay {
         let accent = st.live.tint.unwrap_or(st.accent);
         self.liquid_params = smooth_compose::liquid::GlassParams {
             material: crate::flow::material(st, self.m.id),
+            curved: st.cfg.general.everyday.lens,
+            context: st.cfg.general.everyday.contrast,
             borders: self.studio.borders,
             depth: self.studio.depth,
             pointer: [0.; 4],
@@ -773,6 +778,7 @@ impl Overlay {
                             && matches!(what, What::Island(_));
                     let spring = match panel {
                         _ if held || unseen => None,
+                        _ if st.cfg.general.everyday.morph && *i == Island::Pill && matches!(s.what, What::Island(_)) && matches!(what, What::Island(_)) => motion.follow(),
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ if switching_pill_status && r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
@@ -1634,7 +1640,7 @@ impl Overlay {
                         self.bar.iter().all(|(_, s)| !s.rect.inset(-120., -120.).contains(x, y))
                     })
                     && self.bar.iter().all(|(_, s)| matches!(s.what, What::Island(_)));
-                let interval = if idle { self.glass_interval.max(Duration::from_millis(50)) } else { self.glass_interval };
+                let interval = if idle { self.glass_interval.max(Duration::from_millis(if self.idle_saving { 125 } else { 50 })) } else { self.glass_interval };
                 if now.saturating_duration_since(self.last_glass) >= interval && eng.capture() {
                     self.last_glass = now;
                     let (dark, mut params) = (self.liquid_dark, self.liquid_params);
