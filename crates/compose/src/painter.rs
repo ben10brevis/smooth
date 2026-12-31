@@ -467,11 +467,20 @@ impl<'a> Painter<'a> {
                 return Some(x.clone());
             }
         }
-        let made = unsafe {
+        // Validate the public fields before handing a raw pointer to Direct2D.
+        if u64::from(b.w) * u64::from(b.h) != (b.bgra.len() / 4) as u64 {
+            return None;
+        }
+        let made = unsafe { self.upload_pixels(b.w, b.h, b.bgra.as_ptr(), b.w * 4) }?;
+        *b.gpu.borrow_mut() = Some((gen, made.clone()));
+        Some(made)
+    }
+    unsafe fn upload_pixels(&self, w: u32, h: u32, data: *const u8, pitch: u32) -> Option<ID2D1Bitmap1> {
+        unsafe {
             self.dc.CreateBitmap(
-                D2D_SIZE_U { width: b.w, height: b.h },
-                Some(b.bgra.as_ptr() as _),
-                b.w * 4,
+                D2D_SIZE_U { width: w, height: h },
+                Some(data.cast()),
+                pitch,
                 &D2D1_BITMAP_PROPERTIES1 {
                     pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
                     dpiX: 96.0,
@@ -480,9 +489,7 @@ impl<'a> Painter<'a> {
                 },
             )
         }
-        .ok()?;
-        *b.gpu.borrow_mut() = Some((gen, made.clone()));
-        Some(made)
+        .ok()
     }
     /// The image covering `a` (cropped, never stretched), with rounded corners.
     pub fn image(&self, b: &Bitmap, a: Rect, radius: f32, opacity: f32) {
@@ -536,8 +543,12 @@ impl<'a> Painter<'a> {
     }
     /// Black pixels of a rounded, blurred box: the shadow texture.
     pub(crate) fn raw(&self, w: u32, h: u32, bgra: &[u8]) {
-        let b = Bitmap { w, h, bgra: bgra.to_vec(), gpu: RefCell::new(None) };
-        if let Some(img) = self.upload(&b) {
+        assert_eq!(bgra.len(), w as usize * h as usize * 4);
+        unsafe { self.raw_strided(w, h, bgra.as_ptr(), w * 4) }
+    }
+    /// Safety: data must contain h readable BGRA rows of width w at the given byte pitch.
+    pub(crate) unsafe fn raw_strided(&self, w: u32, h: u32, data: *const u8, pitch: u32) {
+        if let Some(img) = unsafe { self.upload_pixels(w, h, data, pitch) } {
             unsafe { self.dc.DrawBitmap(&img, Some(&r(rect(0.0, 0.0, w as f32 / self.scale, h as f32 / self.scale))), 1.0, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None, None) }
         }
     }

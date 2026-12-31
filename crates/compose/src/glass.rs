@@ -419,7 +419,7 @@ impl Glass {
             return Ok(true);
         }
         if let Some(res) = engine.render_rect_with((s.rect.x, s.rect.y), (w, h), s.radius, dark, params, |px| {
-            self.liquid.paint(w as f32, h as f32, 1.0, |p| p.raw(w, h, px))?;
+            self.liquid.paint(w as f32, h as f32, 1.0, |p| px.draw(p))?;
             self.liquid.stretch()?;
             self.liquid.visual.SetIsVisible(true)?;
             let _ = self.backdrop.SetIsVisible(false);

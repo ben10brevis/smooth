@@ -145,7 +145,10 @@ pub fn backdrop(bounds: (i32, i32, i32, i32), engine: Option<&LiquidEngine>, dar
                 if eng
                     .render_rect_with((x as f32, y as f32), (280, 104), 18., dark, params, |pixels| {
                         card.pixels.clear();
-                        card.pixels.extend_from_slice(pixels);
+                        card.pixels.reserve(280 * 104 * 4);
+                        for row in pixels.rows() {
+                            card.pixels.extend_from_slice(row);
+                        }
                     })
                     .is_some()
                 {

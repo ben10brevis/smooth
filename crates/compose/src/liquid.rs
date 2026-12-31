@@ -216,6 +216,33 @@ struct TargetCache {
     staging: ID3D11Texture2D,
 }
 
+/// A mapped BGRA staging texture. The driver may pad rows, even at 100% scale.
+/// Only visible pixels are exposed as slices. Unmap before reusing the target.
+pub struct GlassFrame<'a> {
+    ctx: &'a ID3D11DeviceContext,
+    target: &'a TargetCache,
+    map: D3D11_MAPPED_SUBRESOURCE,
+}
+
+impl GlassFrame<'_> {
+    pub fn rows(&self) -> impl Iterator<Item = &[u8]> {
+        (0..self.target.h as usize).map(|y| {
+            // SAFETY: the mapping stays live for the borrow, and row padding is excluded.
+            unsafe { std::slice::from_raw_parts(self.map.pData.cast::<u8>().add(y * self.map.RowPitch as usize), self.target.w as usize * 4) }
+        })
+    }
+
+    pub(crate) fn draw(&self, painter: &crate::Painter) {
+        // SAFETY: Direct2D copies the mapped pixels synchronously using the driver's pitch.
+        unsafe { painter.raw_strided(self.target.w, self.target.h, self.map.pData.cast(), self.map.RowPitch) }
+    }
+}
+impl Drop for GlassFrame<'_> {
+    fn drop(&mut self) {
+        unsafe { self.ctx.Unmap(&self.target.staging, 0) }
+    }
+}
+
 pub struct LiquidEngine {
     device: ID3D11Device,
     ctx: ID3D11DeviceContext,
@@ -228,7 +255,7 @@ pub struct LiquidEngine {
     cbuf: ID3D11Buffer,
     sampler: ID3D11SamplerState,
     target: RefCell<Option<TargetCache>>,
-    scratch: RefCell<Vec<u8>>,
+    large_target: Cell<bool>,
     pub monitor_origin: (i32, i32),
 }
 
@@ -317,7 +344,7 @@ impl LiquidEngine {
                 cbuf: cbuf?,
                 sampler: sampler?,
                 target: RefCell::new(None),
-                scratch: RefCell::new(Vec::new()),
+                large_target: Cell::new(false),
                 monitor_origin,
             })
         }
@@ -382,23 +409,37 @@ impl LiquidEngine {
         }
     }
 
-    /// Release temporary render/staging textures and heap scratch buffer when idle.
+    /// Bound render targets retain a device reference even after the Rust cache is dropped.
     pub fn trim(&self) {
-        *self.target.borrow_mut() = None;
-        let mut s = self.scratch.borrow_mut();
-        *s = Vec::new();
+        if self.target.borrow_mut().take().is_some() {
+            unsafe {
+                self.ctx.OMSetRenderTargets(None, None);
+                // Submit deferred releases once, after the last panel animation completes.
+                // Keep small hover and notification transitions on the fast path.
+                if self.large_target.replace(false) {
+                    self.ctx.Flush();
+                    if let Ok(device) = self.device.cast::<IDXGIDevice3>() {
+                        device.Trim();
+                    }
+                }
+            }
+        }
     }
 
     /// Also release the full-screen desktop capture texture & duplication handle when the bar is hidden.
     pub fn release_desktop(&self) {
         self.trim();
-        *self.desktop_tex.borrow_mut() = None;
+        if self.desktop_tex.borrow_mut().take().is_some() {
+            unsafe {
+                self.ctx.PSSetShaderResources(0, Some(&[None]));
+            }
+        }
         *self.dupl.borrow_mut() = None;
     }
 
     /// Render a single glass rectangle at `(x, y, w, h)` in monitor-local physical pixels,
-    /// passing the premultiplied BGRA slice to `consume` without reallocating each frame.
-    pub fn render_rect_with<R>(&self, (x, y): (f32, f32), (w, h): (u32, u32), radius: f32, dark: bool, p: GlassParams, consume: impl FnOnce(&[u8]) -> R) -> Option<R> {
+    /// borrowing the mapped staging texture only for the duration of the callback.
+    pub fn render_rect_with<R>(&self, (x, y): (f32, f32), (w, h): (u32, u32), radius: f32, dark: bool, p: GlassParams, consume: impl FnOnce(&GlassFrame) -> R) -> Option<R> {
         if w == 0 || h == 0 {
             return None;
         }
@@ -430,6 +471,9 @@ impl LiquidEngine {
                 let mut staging = None;
                 self.device.CreateTexture2D(&st_desc, None, Some(&mut staging)).ok()?;
                 *cache = Some(TargetCache { w, h, rt_tex, rtv, staging: staging? });
+                if u64::from(w) * u64::from(h) >= 256 * 1024 {
+                    self.large_target.set(true);
+                }
             }
             let c = cache.as_ref()?;
 
@@ -462,24 +506,15 @@ impl LiquidEngine {
             self.ctx.CopyResource(&c.staging, &c.rt_tex);
             let mut read = D3D11_MAPPED_SUBRESOURCE::default();
             self.ctx.Map(&c.staging, 0, D3D11_MAP_READ, 0, Some(&mut read)).ok()?;
-            let row_bytes = (w * 4) as usize;
-            let total = row_bytes * h as usize;
-            let mut out = self.scratch.borrow_mut();
-            out.clear();
-            out.reserve(total);
-            let src = read.pData.cast::<u8>();
-            for row in 0..h as usize {
-                out.extend_from_slice(std::slice::from_raw_parts(src.add(row * read.RowPitch as usize), row_bytes));
-            }
-            self.ctx.Unmap(&c.staging, 0);
-            Some(consume(&out))
+            let frame = GlassFrame { ctx: &self.ctx, target: c, map: read };
+            Some(consume(&frame))
         }
     }
 }
 
-#[test]
-fn backdrop_preserves_contrast_on_light_dark_and_striped_desktops() {
-    // WARP runs the real shader without requiring access to an interactive desktop.
+#[cfg(test)]
+fn test_engine(data: &[u32]) -> LiquidEngine {
+    assert_eq!(data.len(), 96 * 96);
     unsafe {
         let (mut dev, mut ctx) = (None, None);
         D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut dev), None, Some(&mut ctx)).unwrap();
@@ -494,27 +529,36 @@ fn backdrop_preserves_contrast_on_light_dark_and_striped_desktops() {
             BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
             ..Default::default()
         };
-        for pattern in 0..3 {
-            let data: Vec<u32> = (0..96 * 96).map(|i| if pattern == 0 || (pattern == 2 && i % 4 < 2) { 0xff000000 } else { 0xffffffff }).collect();
-            let init = D3D11_SUBRESOURCE_DATA { pSysMem: data.as_ptr().cast(), SysMemPitch: 384, SysMemSlicePitch: 0 };
-            let mut tex = None;
-            engine.device.CreateTexture2D(&desc, Some(&init), Some(&mut tex)).unwrap();
-            let tex = tex.unwrap();
-            let mut srv = None;
-            engine.device.CreateShaderResourceView(&tex, None, Some(&mut srv)).unwrap();
-            *engine.desktop_tex.borrow_mut() = Some((tex, srv.unwrap(), 96, 96));
-            for dark in [true, false] {
-                for (underlay, blur) in [(0., 3.5), (0.6, 6.), (0.78, 9.), (0.86, 16.)] {
-                    let params = GlassParams { underlay, blur, tint: 0., ..Default::default() };
-                    engine
-                        .render_rect_with((0., 0.), (96, 96), 16., dark, params, |pixels| {
-                            for pixel in pixels[48 * 384 + 32 * 4..48 * 384 + 64 * 4].as_chunks::<4>().0 {
-                                assert_eq!(pixel[3], 255);
-                                assert!(pixel[..3].iter().all(|&v| if dark { v <= 85 } else { v >= 180 }), "{pixel:?}");
-                            }
-                        })
-                        .unwrap();
-                }
+
+        let init = D3D11_SUBRESOURCE_DATA { pSysMem: data.as_ptr().cast(), SysMemPitch: 384, SysMemSlicePitch: 0 };
+        let mut tex = None;
+        engine.device.CreateTexture2D(&desc, Some(&init), Some(&mut tex)).unwrap();
+        let tex = tex.unwrap();
+        let mut srv = None;
+        engine.device.CreateShaderResourceView(&tex, None, Some(&mut srv)).unwrap();
+        *engine.desktop_tex.borrow_mut() = Some((tex, srv.unwrap(), 96, 96));
+
+        engine
+    }
+}
+
+#[test]
+fn backdrop_preserves_contrast_on_light_dark_and_striped_desktops() {
+    // WARP runs the real shader without requiring access to an interactive desktop.
+    for pattern in 0..3 {
+        let data: Vec<u32> = (0..96 * 96).map(|i| if pattern == 0 || (pattern == 2 && i % 4 < 2) { 0xff000000 } else { 0xffffffff }).collect();
+        let engine = test_engine(&data);
+        for dark in [true, false] {
+            for (underlay, blur) in [(0., 3.5), (0.6, 6.), (0.78, 9.), (0.86, 16.)] {
+                let params = GlassParams { underlay, blur, tint: 0., ..Default::default() };
+                engine
+                    .render_rect_with((0., 0.), (96, 96), 16., dark, params, |pixels| {
+                        for pixel in pixels.rows().nth(48).unwrap()[32 * 4..64 * 4].as_chunks::<4>().0 {
+                            assert_eq!(pixel[3], 255);
+                            assert!(pixel[..3].iter().all(|&v| if dark { v <= 85 } else { v >= 180 }), "{pixel:?}");
+                        }
+                    })
+                    .unwrap();
             }
         }
     }
@@ -555,4 +599,48 @@ unsafe fn compile_shader(src: &str, entry: &str, target: &str) -> Option<ID3DBlo
         return None;
     }
     blob
+}
+
+#[test]
+#[ignore = "Run alone for process memory measurements"]
+fn glass_memory_profile() {
+    use windows::Win32::System::{ProcessStatus::*, Threading::GetCurrentProcess, WinRT::*};
+    unsafe {
+        RoInitialize(RO_INIT_SINGLETHREADED).unwrap();
+        let _queue =
+            CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA }).unwrap();
+        let gfx = crate::Gfx::new().unwrap();
+        let engine = test_engine(&vec![0xff887766; 96 * 96]);
+        let sample = |phase: &str| {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let mut m = PROCESS_MEMORY_COUNTERS_EX::default();
+            GetProcessMemoryInfo(GetCurrentProcess(), (&raw mut m).cast(), size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32).unwrap();
+            println!("RAM {phase} {} {} {}", m.WorkingSetSize, m.PrivateUsage, m.PeakWorkingSetSize);
+        };
+        let draw = |layer: &crate::Layer, w: u32, h: u32| {
+            engine.render_rect_with((0., 0.), (w, h), 28., true, GlassParams::default(), |px| layer.paint(w as f32, h as f32, 1., |p| px.draw(p))).unwrap().unwrap();
+        };
+        let bar = gfx.layer().unwrap();
+        draw(&bar, 484, 64);
+        sample("bar");
+        let panel = gfx.layer().unwrap();
+        for _ in 0..3 {
+            draw(&panel, 1441, 986);
+        }
+        sample("panel");
+        drop(panel);
+        engine.trim();
+        gfx.trim();
+        draw(&bar, 484, 64);
+        sample("idle");
+        // Check the strided upload against the original packed representation after sampling.
+        engine
+            .render_rect_with((0., 0.), (137, 91), 21., true, GlassParams::default(), |frame| {
+                let packed: Vec<u8> = frame.rows().flatten().copied().collect();
+                let direct = gfx.offscreen(137, 91, 1., |p| frame.draw(p)).unwrap();
+                let reference = gfx.offscreen(137, 91, 1., |p| p.raw(137, 91, &packed)).unwrap();
+                assert!(direct == reference);
+            })
+            .unwrap();
+    }
 }
