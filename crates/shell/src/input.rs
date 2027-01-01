@@ -26,6 +26,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 /// A title or window count can change while the mouse is down.
 #[derive(PartialEq)]
 pub enum PressTarget {
+    Quick(Quick),
     App(String, Option<isize>),
     Other(String, Option<isize>),
 }
@@ -33,6 +34,7 @@ pub enum PressTarget {
 impl PressTarget {
     fn new(act: &Act, label: &str) -> Self {
         match act {
+            Act::Open(What::Quick(page)) => Self::Quick(*page),
             Act::App(id) => Self::App(id.clone(), None),
             Act::One(id, hwnd) => Self::App(id.clone(), Some(*hwnd)),
             _ => Self::Other(label.into(), window_of(act)),
@@ -781,7 +783,7 @@ impl App {
         }
         let opened = self.opened.take().filter(|_| button == Button::Left && !self.soft && self.panel().is_some());
         let spot = hit.and_then(|(slot, place)| self.screens[n].spot(slot, place?));
-        if opened.is_some_and(|(from, when)| clicked_again(from, self.pointer(), when.elapsed(), spot.is_none())) {
+        if opened.is_some_and(|(from, when)| clicked_again(from, (sx, sy), when.elapsed(), spot.is_none())) {
             return self.close(true);
         }
         // Dismiss only the top layer. The click must not launch an app behind the folder.
@@ -947,7 +949,7 @@ impl App {
                     Button::Left => {
                         let opens = matches!(spot.act, Act::Toggle(_));
                         self.act(spot.act.app().filter(|_| shift).cloned().map_or(spot.act, Act::NewWindow), at);
-                        self.opened = opens.then(|| (self.pointer(), Instant::now()));
+                        self.opened = opens.then(|| ((sx, sy), Instant::now()));
                     }
                     Button::Right => {
                         // The menu is about this one, so the card next to the results should be too.

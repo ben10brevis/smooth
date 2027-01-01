@@ -4114,6 +4114,76 @@ fn taken(covered: &[isize], screen: isize) -> bool {
     covered.is_empty() || covered.contains(&screen)
 }
 
+#[cfg(test)]
+#[test]
+#[ignore = "requires a dedicated interactive Windows test process and isolated SMOOTH_HOME"]
+fn live_taskbar_navigation() -> Result<()> {
+    assert!(std::env::var_os("SMOOTH_TEST").is_some() && std::env::var_os("SMOOTH_HOME").is_some());
+    unsafe { RoInitialize(RO_INIT_SINGLETHREADED)? };
+    let _queue =
+        unsafe { CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })? };
+    unsafe { windows::Win32::System::Ole::OleInitialize(None)? };
+    let mut app = App::new(Run { trial: true, hands_off: true, screens: 1 })?;
+    let pump = |a: &mut App| {
+        for _ in 0..12 {
+            a.settle();
+            unsafe {
+                let mut m = MSG::default();
+                while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&m);
+                }
+            }
+            while let Some(e) = win::next() {
+                a.event(e);
+            }
+            a.link.awake();
+            while let Ok(m) = a.rx.try_recv() {
+                a.message(m);
+            }
+            std::thread::sleep(Duration::from_millis(12));
+        }
+    };
+    pump(&mut app);
+    let click = |a: &mut App, target: What| {
+        let s = &a.screens[0];
+        let spots = s.bar.iter().map(|b| &b.1).chain([Slot::Sheet, Slot::Pop].into_iter().filter_map(|slot| s.surface(slot)));
+        let (x, y) = spots
+            .flat_map(|f| f.page.out.spots.iter().map(move |p| (f, p)))
+            .find_map(|(f, p)| {
+                if !matches!(&p.act,Act::Toggle(w)|Act::Open(w) if *w==target) {
+                    return None;
+                }
+                Some(((f.rect.x + p.r.cx()) * s.scale, (f.rect.y + p.r.cy()) * s.scale))
+            })
+            .unwrap_or_else(|| panic!("missing {target:?} on {:?}", a.panel()));
+        let (h, x, y) = (s.input, s.m.x + x.round() as i32, s.m.y + y.round() as i32);
+        let (lx, ly) = s.desktop_point(x, y);
+        let (slot, Some(place)) = s.hit(&a.st, lx, ly).expect("visible control") else { panic!("missing control") };
+        assert!(matches!(&s.spot(slot,place).unwrap().0.act,Act::Toggle(w)|Act::Open(w) if *w==target));
+        a.input(Ev::Press(h, win::Button::Left, x, y));
+        a.dirty |= topic::ALL;
+        a.settle();
+        a.input(Ev::Release(h, win::Button::Left, x, y));
+        pump(a);
+        assert_eq!(a.panel(), Some(&target));
+        assert!(!win::captured());
+    };
+    for _ in 0..8 {
+        click(&mut app, What::Start);
+        app.close(false);
+        pump(&mut app);
+        click(&mut app, What::Quick(Quick::Main));
+        for q in [Quick::Wifi, Quick::Bluetooth, Quick::Sound, Quick::Power] {
+            click(&mut app, What::Quick(q));
+            click(&mut app, What::Quick(Quick::Main));
+        }
+        app.close(false);
+        pump(&mut app);
+    }
+    app.leave();
+    Ok(())
+}
+
 /// Start the interface and stay in it until the end.
 pub fn start(run: Run) -> Result<()> {
     unsafe { RoInitialize(RO_INIT_SINGLETHREADED)? };
