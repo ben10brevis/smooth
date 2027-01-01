@@ -557,6 +557,7 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
         let mut auto_audio = None;
         let mut auto_generation = 0_u64;
         let mut audio_busy = None;
+        let mut audio_queue = std::collections::VecDeque::new();
         let mut cmd = Cmd::Refresh;
         loop {
             let mut scan = matches!(cmd, Cmd::Scan);
@@ -571,6 +572,7 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
                 }
                 Cmd::WifiPower(on) => power(on, |r| is(r, RadioKind::WiFi)),
                 Cmd::BluetoothPower(on) => {
+                    audio_queue.clear();
                     power(on, |r| is(r, RadioKind::Bluetooth));
                     net.asked.clear();
                     devices = true;
@@ -598,6 +600,7 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
                 }
                 Cmd::Watch(w) => watch = w,
                 Cmd::Airplane(on) => {
+                    audio_queue.clear();
                     flight = on;
                     let list = hush.set(&resting(&radios()), on);
                     power(!on, |r| r.Name().is_ok_and(|n| list.contains(&n.to_string())));
@@ -605,8 +608,12 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
                     devices = true;
                 }
                 Cmd::Ask(device, connect) => {
-                    if audio_busy.is_some() {
-                        later(&own, 500, Cmd::Ask(device, connect));
+                    if let Some(active) = audio_busy {
+                        // Keep only the latest intent per device while the driver is busy.
+                        audio_queue.retain(|&(id, _)| id != device);
+                        if active != (device, connect) {
+                            audio_queue.push_back((device, connect));
+                        }
                     } else {
                         audio_busy = Some((device, connect));
                         net.ask(device, connect);
@@ -730,9 +737,17 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
             }
             net.scanning = pending.is_some();
             if net.bluetooth != Some(true) {
+                audio_queue.clear();
                 net.listed(vec![]);
             } else if devices {
                 net.listed(paired());
+            }
+            if audio_busy.is_none() {
+                if let Some((device, connect)) = audio_queue.pop_front() {
+                    audio_busy = Some((device, connect));
+                    net.ask(device, connect);
+                    ask_audio(&own, device, connect);
+                }
             }
             if last.as_ref() != Some(&net) {
                 last = Some(net.clone());

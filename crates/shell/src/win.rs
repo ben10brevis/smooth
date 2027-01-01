@@ -549,22 +549,36 @@ fn let_click_take_front(h: HWND) {
     }
 }
 /// Move and resize a window without activating or redrawing it.
-pub fn place(h: isize, x: i32, y: i32, w: i32, h_px: i32) {
-    unsafe {
-        let _ = SetWindowPos(hwnd(h), None, x, y, w, h_px, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOOWNERZORDER);
-    }
+pub fn place(h: isize, x: i32, y: i32, w: i32, h_px: i32) -> bool {
+    unsafe { SetWindowPos(hwnd(h), None, x, y, w, h_px, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW | SWP_NOOWNERZORDER).is_ok() }
 }
 /// Let the window take clicks in these rounded boxes (`left, top, right, bottom, radius`) only.
-pub fn region(input: isize, origin: (i32, i32), boxes: &[(i32, i32, i32, i32, i32)]) {
+pub fn region(input: isize, origin: (i32, i32), boxes: &[(i32, i32, i32, i32, i32)]) -> bool {
     let (ox, oy) = origin;
     unsafe {
         let all = CreateRectRgn(0, 0, 0, 0);
+        if all.is_invalid() {
+            return false;
+        }
         for (l, t, r, b, q) in boxes {
             let one = CreateRoundRectRgn(*l - ox, *t - oy, *r - ox + 1, *b - oy + 1, *q * 2, *q * 2);
-            CombineRgn(Some(all), Some(all), Some(one), RGN_OR);
+            if one.is_invalid() {
+                let _ = DeleteObject(all.into());
+                return false;
+            }
+            let result = CombineRgn(Some(all), Some(all), Some(one), RGN_OR);
             let _ = DeleteObject(one.into());
+            if result.0 == 0 {
+                let _ = DeleteObject(all.into());
+                return false;
+            }
         }
-        SetWindowRgn(hwnd(input), Some(all), false);
+        // Windows takes ownership only on success.
+        if SetWindowRgn(hwnd(input), Some(all), false) == 0 {
+            let _ = DeleteObject(all.into());
+            return false;
+        }
+        true
     }
 }
 pub fn visible(h: isize, on: bool) {

@@ -274,7 +274,7 @@ pub struct Overlay {
     shot_flight: Option<ContainerVisual>,
     /// What is being dragged out of the stash.
     held: Option<Held>,
-    region: Vec<(i32, i32, i32, i32, i32)>,
+    region: Option<Vec<InputBox>>,
     pub side: Side,
     /// The pill is out without the others, so it takes the middle of the screen.
     alone: bool,
@@ -292,6 +292,8 @@ pub struct Overlay {
     /// The showing window is gone from the screen.
     out: bool,
 }
+
+type InputBox = (i32, i32, i32, i32, i32);
 
 impl Overlay {
     /// `covered`: something is full screen there, so it starts out of sight. `game`: as after `vanish`.
@@ -375,7 +377,7 @@ impl Overlay {
             fading_drags: vec![],
             shot_flight: None,
             held: None,
-            region: vec![],
+            region: None,
             side: if covered { Side::Gone } else { Side::Here },
             alone: false,
             unseen: false,
@@ -1212,14 +1214,16 @@ impl Overlay {
             let r = px(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(st, &s.what, (s.rect.w, s.rect.h)) * k) as i32));
         }
-        if v != self.region {
+        if self.region.as_ref() != Some(&v) {
             let bounds = smooth_core::layout::input_bounds(&v, self.m.w, self.m.h);
             if bounds != self.input_bounds {
-                win::place(self.input, self.m.x + bounds.0, self.m.y + bounds.1, bounds.2, bounds.3);
+                if !win::place(self.input, self.m.x + bounds.0, self.m.y + bounds.1, bounds.2, bounds.3) {
+                    self.region = None;
+                    return;
+                }
                 self.input_bounds = bounds;
             }
-            win::region(self.input, (bounds.0, bounds.1), &v);
-            self.region = v;
+            self.region = win::region(self.input, (bounds.0, bounds.1), &v).then_some(v);
         }
     }
 

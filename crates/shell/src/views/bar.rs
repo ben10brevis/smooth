@@ -1037,7 +1037,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 _ => Drawn::Mark,
             };
             ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw, badge: None, magnify: true });
-            let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
+            let s = ui.spot(r, tr("Start"), 11.0, Act::Toggle(What::Start));
             s.alt = Act::Open(What::Menu(Menu::System));
             s.pic = Some(START.into());
         });
@@ -1046,14 +1046,14 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         for (show, name, menu) in [(st.cfg.general.everyday.recent, "Recent files", Menu::RecentFiles), (st.cfg.general.everyday.shelf && !st.live.daily.shelf.is_empty(), "File shelf", Menu::Shelf)] {
             if show {
                 f.add(SLOT, |ui, r| {
-                    ui.icon_button(cell(r, edge, 36., 32.), if name == "File shelf" { g::COPY } else { g::FOLDER }, name, Act::Open(What::Menu(menu)));
+                    ui.icon_button(r, if name == "File shelf" { g::COPY } else { g::FOLDER }, name, Act::Open(What::Menu(menu)));
                 });
             }
         }
     }
     if st.cfg.general.desktop.folders && !crate::flow::folder_rows(st).is_empty() {
         f.add(SLOT, |ui, r| {
-            ui.icon_button(cell(r, edge, 36., 32.), g::FOLDER, "Folders", Act::Open(What::Menu(Menu::Folders)));
+            ui.icon_button(r, g::FOLDER, "Folders", Act::Open(What::Menu(Menu::Folders)));
         });
     }
     let n = tasks.len().min(ctx.apps);
@@ -1073,7 +1073,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             }
             let alert = st.alert(t);
             let open = if t.windows.is_empty() || key != t.id { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows")) };
-            let s = ui.spot(cell(all, edge, SLOT + title - 4.0, 34.0), &format!("{name}{open}"), 11.0, act);
+            let s = ui.spot(all, &format!("{name}{open}"), 11.0, act);
             s.alt = menu;
             let progress = st.progress(t);
             let far = progress.map(|p| smooth_core::i18n::percent(p.percent));
@@ -1142,13 +1142,13 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(SLOT, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
-            ui.spot(cell(r, edge, 36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
+            ui.spot(r, tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
         });
     }
     if st.cfg.bar.recycle_bin {
         f.add(SLOT, |ui, r| {
             ui.p.icon(g::DELETE, r, 18.0, c.dim);
-            let s = ui.spot(cell(r, edge, 38.0, 34.0), tr("Recycle Bin"), 11.0, Act::Url(BIN.into()));
+            let s = ui.spot(r, tr("Recycle Bin"), 11.0, Act::Url(BIN.into()));
             s.alt = Act::Open(What::Menu(Menu::RecycleBin));
             s.tip = st.cfg.bar.labels.then(|| tr("Recycle Bin").into());
         });
@@ -2052,6 +2052,31 @@ mod tests {
         assert_eq!(says(false), ["0 KB/s", "88 KB/s", "1.3 MB/s", "14.9 MB/s", "298 MB/s"]);
         assert_eq!(says(true), ["0 Kbps", "720 Kbps", "11.2 Mbps", "125 Mbps", "2.5 Gbps"]);
         assert_eq!([false, true].map(|bits| super::wide_speed(&Bar { bits, ..Default::default() })), ["88.8 MB/s", "88.8 Mbps"]);
+    }
+
+    #[test]
+    fn taskbar_cells_have_no_dead_strips_on_any_edge() {
+        use super::*;
+        use crate::ui::tests::{state, Easel};
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let easel = Easel::new();
+        let mut st = state();
+        st.cfg.bar.recycle_bin = true;
+        st.tasks = (0..4).map(|i| smooth_core::tasks::Task { id: i.to_string(), pinned: true, ..Default::default() }).collect();
+        let ctx = Ctx { apps: 4, monitor: 1, w: 900., h: 600. };
+        for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+            st.cfg.bar.edge = edge;
+            let dims = size(&st, &sh, ctx, Island::Apps);
+            let out = easel.draw(&st, ctx, dims, |ui| draw(ui, Island::Apps));
+            let (len, depth) = edge.turn(dims);
+            assert!(out.spots.len() >= 2);
+            for at in 5..len as usize - 5 {
+                for off in [1., depth / 2., depth - 1.] {
+                    let (x, y) = edge.turn((at as f32, off));
+                    assert_eq!(out.spots.iter().filter(|s| s.r.contains(x, y)).count(), 1, "{edge:?} {x},{y}");
+                }
+            }
+        }
     }
 
     #[test]

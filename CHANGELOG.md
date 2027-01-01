@@ -5,6 +5,8 @@ those who use Smooth: what they will notice, in plain words.
 
 ## Unreleased
 
+- Taskbar buttons use the full space between icons. Changing a window title or window count during a click no longer cancels it. Interrupted drags release the pressed state without snapping the window.
+
 - Expanded Quick Settings pages keep their glass anchor during transitions instead of sliding outside the panel. Detail pages also fit narrow work areas.
 - Enable automatic reconnect beneath a paired Bluetooth audio device to reconnect through Smooth every 30 seconds when available. The choice survives restarts; manually disconnecting disables it. Bluetooth and airplane-mode settings are respected.
 - Slow Bluetooth audio requests no longer block Wi-Fi and other network controls. Connection status still reflects the actual audio endpoint.

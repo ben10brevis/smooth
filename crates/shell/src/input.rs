@@ -23,6 +23,23 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
+/// A title or window count can change while the mouse is down.
+#[derive(PartialEq)]
+pub enum PressTarget {
+    App(String, Option<isize>),
+    Other(String, Option<isize>),
+}
+
+impl PressTarget {
+    fn new(act: &Act, label: &str) -> Self {
+        match act {
+            Act::App(id) => Self::App(id.clone(), None),
+            Act::One(id, hwnd) => Self::App(id.clone(), Some(*hwnd)),
+            _ => Self::Other(label.into(), window_of(act)),
+        }
+    }
+}
+
 /// What the held mouse button is doing. Screens are given by their input window.
 pub enum Grab {
     None,
@@ -31,9 +48,7 @@ pub enum Grab {
         win: isize,
         slot: Slot,
         place: Place,
-        label: String,
-        /// The window it is about. Two can have the same title.
-        window: Option<isize>,
+        target: PressTarget,
         button: Button,
         /// Whether Shift was held.
         shift: bool,
@@ -700,6 +715,11 @@ impl App {
             win::capture(None);
             return self.let_go();
         }
+        // A missed release or second button must not leave the old island pressed.
+        if !matches!(self.grab, Grab::None) {
+            win::capture(None);
+            self.let_go();
+        }
         let (x, y) = self.screens[n].desktop_point(sx, sy);
         self.point(n, Some((x, y)));
         self.hide_tip();
@@ -847,7 +867,7 @@ impl App {
                     Act::StartTile(tile) => Some(tile.clone()),
                     _ => None,
                 };
-                Grab::Press { win: h, slot, place, label: spot.label.clone(), window: window_of(&spot.act), button, shift: win::held(VK_SHIFT), x, y, drag, pin, take: spot.take }
+                Grab::Press { win: h, slot, place, target: PressTarget::new(&spot.act, &spot.label), button, shift: win::held(VK_SHIFT), x, y, drag, pin, take: spot.take }
             }
         };
     }
@@ -876,6 +896,9 @@ impl App {
     }
 
     fn release(&mut self, h: isize, button: Button, sx: i32, sy: i32) {
+        if matches!(&self.grab, Grab::Press { button: held, .. } if *held != button) {
+            return;
+        }
         let Some(n) = self.index(h) else { return };
         // A fast drag can arrive as a press and a release without an intervening move.
         if matches!(self.grab, Grab::Window | Grab::Tray | Grab::Start { .. } | Grab::Press { pin: Some(_), button: Button::Left, .. }) {
@@ -886,7 +909,7 @@ impl App {
         let grab = std::mem::replace(&mut self.grab, Grab::None);
         win::capture(None);
         match grab {
-            Grab::Press { win, slot, place, label, window, button: b, shift, pin, x: px, y: py, .. } if win == h && b == button => {
+            Grab::Press { win, slot, place, target, button: b, shift, pin, x: px, y: py, .. } if win == h && b == button => {
                 self.squeeze(n, slot, false);
                 self.feel(n, slot, place, None);
                 let hit = self.screens[n].hit(&self.st, x, y);
@@ -913,7 +936,7 @@ impl App {
                     }
                 }
                 // The page may have changed in the meantime; then this is a different button.
-                if hit != Some((slot, Some(place))) || spot.label != label || window_of(&spot.act) != window {
+                if hit != Some((slot, Some(place))) || PressTarget::new(&spot.act, &spot.label) != target {
                     return;
                 }
                 if pin.is_some() && !matches!(&spot.act, Act::StartTile(t) if Some(t) == pin.as_ref()) {
@@ -963,7 +986,7 @@ impl App {
                 self.feel(n, slot, place, None);
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
-            Grab::App(id, _) => self.drop_app(n, &id),
+            Grab::App(id, _) => self.drop_app(n, Some(&id)),
             Grab::Start { win, .. } => {
                 self.cancel(Tick::StartGroup);
                 self.dirty |= topic::SEARCH;
@@ -1014,9 +1037,9 @@ impl App {
                 }
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
-            Grab::App(id, win) => {
+            Grab::App(_, win) => {
                 if let Some(n) = self.index(win) {
-                    self.drop_app(n, &id);
+                    self.drop_app(n, None);
                 }
             }
             Grab::Start { win, .. } => {
@@ -1222,10 +1245,10 @@ impl App {
             }
         }
     }
-    fn drop_app(&mut self, n: usize, _id: &str) {
+    fn drop_app(&mut self, n: usize, dropped: Option<&str>) {
         let (x, y) = self.pointer();
         let columns = self.st.cfg.general.snap;
-        if columns >= 2 {
+        if let Some(_id) = dropped.filter(|_| columns >= 2) {
             let s = &self.screens[n];
             if y < s.m.y + 48 || x < s.m.x + 36 || x > s.m.x + s.m.w - 36 {
                 if let Some(id) = s.surface(Slot::Bar(Island::Apps)).and_then(|v| v.page.out.spots.iter().find(|p| p.drag.as_deref() == Some(_id))).and_then(|p| p.act.app()) {
@@ -2606,6 +2629,17 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_titles_can_change_but_a_click_cannot_switch_targets() {
+        let tab = |h, title| PressTarget::new(&Act::One("browser".into(), h), title);
+        assert!(tab(1, "Loading") == tab(1, "Ready"));
+        assert!(tab(1, "Ready") != tab(2, "Ready"));
+        let group = |id: &str, title| PressTarget::new(&Act::App(id.into()), title);
+        assert!(group("a", "1 window") == group("a", "2 windows"));
+        assert!(group("a", "Browser") != group("b", "Browser"));
+        assert!(group("browser", "Ready") != tab(1, "Ready"));
+    }
 
     #[test]
     fn a_whole_window_shows_after_a_rest_and_changes_at_once() {
