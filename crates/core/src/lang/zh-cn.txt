@@ -978,3 +978,5 @@ Shake to dismiss = 摇动以关闭
 Clipboard tools with local Ollama = 本地 Ollama 剪贴板工具
 Crystal = 水晶
 Tinted = 着色
+Automatically reconnect = 自动重新连接
+Reconnect every 30 seconds when available. Disconnecting turns Auto off. = 设备可用时每30秒尝试重新连接。断开连接会关闭自动连接。

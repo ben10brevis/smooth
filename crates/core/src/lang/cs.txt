@@ -975,3 +975,5 @@ Shake to dismiss = Zatřesením zavřít
 Clipboard tools with local Ollama = Nástroje schránky s místní Ollama
 Crystal = Křišťál
 Tinted = Tónované
+Automatically reconnect = Automaticky znovu připojit
+Reconnect every 30 seconds when available. Disconnecting turns Auto off. = Zkouší připojení každých 30 sekund, když je zařízení dostupné. Odpojení vypne Auto.

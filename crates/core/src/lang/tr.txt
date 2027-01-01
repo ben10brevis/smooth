@@ -979,3 +979,5 @@ Shake to dismiss = Kapatmak için salla
 Clipboard tools with local Ollama = Yerel Ollama ile pano araçları
 Crystal = Kristal
 Tinted = Renkli
+Automatically reconnect = Otomatik yeniden bağlan
+Reconnect every 30 seconds when available. Disconnecting turns Auto off. = Kullanılabilir olduğunda 30 saniyede bir yeniden bağlanmayı dener. Bağlantıyı kesmek Otomatik seçeneğini kapatır.

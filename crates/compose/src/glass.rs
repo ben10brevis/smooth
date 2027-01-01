@@ -301,8 +301,14 @@ impl Glass {
     /// edge the content stays on that edge and is only uncovered.
     pub fn pin(&self, v: &ContainerVisual, w: f32, h: f32) -> Result<()> {
         v.SetSize(Vector2 { X: w, Y: h })?;
-        let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(g.px - {w} * g.ax, g.py - {h} * g.ay, 0)")))?;
+        let p = v.Properties()?;
+        let mut slide = 0.;
+        if p.TryGetScalar(h!("slide"), &mut slide)? != CompositionGetValueStatus::Succeeded {
+            p.InsertScalar(h!("slide"), 0.)?;
+        }
+        let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(g.px - {w} * g.ax + p.slide, g.py - {h} * g.ay, 0)")))?;
         x.SetReferenceParameter(h!("g"), &self.props)?;
+        x.SetReferenceParameter(h!("p"), &p)?;
         v.StartAnimation(h!("Offset"), &x)
     }
 

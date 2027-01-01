@@ -977,3 +977,5 @@ Shake to dismiss = 흔들어서 닫기
 Clipboard tools with local Ollama = 로컬 Ollama 클립보드 도구
 Crystal = 크리스탈
 Tinted = 색조
+Automatically reconnect = 자동으로 다시 연결
+Reconnect every 30 seconds when available. Disconnecting turns Auto off. = 사용 가능하면 30초마다 다시 연결을 시도합니다. 연결을 끊으면 자동 연결이 꺼집니다.

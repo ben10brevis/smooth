@@ -1289,7 +1289,8 @@ impl Surface {
             let entered = next.enter(cx.motion, self.glass.anchor());
             if direction != 0. && cx.st.moves() {
                 for v in [&next.root, &next.above] {
-                    go(v, h!("Offset.X"), Some(direction * 22. * cx.scale), 0., cx.motion.panel(), Duration::ZERO)?;
+                    // Keep the absolute glass anchor expression alive during navigation.
+                    go(&v.Properties()?, h!("slide"), Some(direction * 22. * cx.scale), 0., cx.motion.panel(), Duration::ZERO)?;
                 }
             }
             let was = std::mem::replace(&mut self.page, next);

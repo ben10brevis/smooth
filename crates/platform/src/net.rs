@@ -164,6 +164,9 @@ pub enum Cmd {
     Watch(Watch),
     /// Connect a paired device, or let it go.
     Ask(u128, bool),
+    /// Saved paired audio endpoint. Never turns on a radio or starts pairing.
+    AutoAudio(Option<u128>),
+    AutoAudioPoll(u64),
     /// See whether it has done so; so many looks are left.
     Asked(u128, bool, u8),
     Connect(String, Option<String>),
@@ -551,6 +554,9 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
         let mut pending: Option<Scan> = None;
         let mut last = None;
         let mut attempts = Attempts::default();
+        let mut auto_audio = None;
+        let mut auto_generation = 0_u64;
+        let mut audio_busy = None;
         let mut cmd = Cmd::Refresh;
         loop {
             let mut scan = matches!(cmd, Cmd::Scan);
@@ -599,17 +605,41 @@ pub fn start(post: Post<Net>, changed: Post<()>) -> Sender<Cmd> {
                     devices = true;
                 }
                 Cmd::Ask(device, connect) => {
-                    net.ask(device, connect);
-                    // The driver may keep us waiting for its answer.
-                    post(net.clone());
-                    let taken = headset::ask(device, connect);
-                    later(&own, 600, Cmd::Asked(device, connect, if taken { 14 } else { 0 }));
+                    if audio_busy.is_some() {
+                        later(&own, 500, Cmd::Ask(device, connect));
+                    } else {
+                        audio_busy = Some((device, connect));
+                        net.ask(device, connect);
+                        ask_audio(&own, device, connect);
+                    }
+                }
+                Cmd::AutoAudio(device) => {
+                    auto_audio = device.filter(|id| *id != 0);
+                    auto_generation = auto_generation.wrapping_add(1);
+                    if auto_audio.is_some() {
+                        later(&own, 1, Cmd::AutoAudioPoll(auto_generation));
+                    }
+                }
+                Cmd::AutoAudioPoll(generation) => {
+                    if generation == auto_generation {
+                        if let Some(device) = auto_audio {
+                            // Only a known, disconnected audio endpoint qualifies. Do not
+                            // discover nearby devices or repeatedly query their batteries.
+                            if net.bluetooth == Some(true) && !net.flight && audio_busy.is_none() && reconnectable(device, &headset::ends()) {
+                                audio_busy = Some((device, true));
+                                net.ask(device, true);
+                                ask_audio(&own, device, true);
+                            }
+                            later(&own, 30_000, Cmd::AutoAudioPoll(generation));
+                        }
+                    }
                 }
                 Cmd::Asked(device, connect, left) => {
                     let done = headset::ends().iter().any(|e| e.of == device && e.open) == connect;
                     if !done && left > 0 {
                         later(&own, 800, Cmd::Asked(device, connect, left - 1));
                     } else {
+                        audio_busy = None;
                         if !done {
                             net.in_vain(device, connect);
                         }
@@ -722,9 +752,32 @@ fn later(tx: &Sender<Cmd>, ms: u64, c: Cmd) {
     });
 }
 
+fn reconnectable(device: u128, ends: &[headset::End]) -> bool {
+    device != 0 && ends.iter().any(|e| e.of == device) && !ends.iter().any(|e| e.of == device && e.open)
+}
+
+fn ask_audio(tx: &Sender<Cmd>, device: u128, connect: bool) {
+    let tx = tx.clone();
+    // A slow Bluetooth driver must not stall Wi-Fi or other network controls.
+    crate::util::thread("Bluetooth audio", move || {
+        let taken = headset::ask(device, connect);
+        later(&tx, 600, Cmd::Asked(device, connect, if taken { 14 } else { 0 }));
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reconnect_requires_an_offline_known_audio_device() {
+        let end = |of, open| headset::End { of, open, driver: String::new() };
+        assert!(!reconnectable(0, &[end(0, false)]));
+        assert!(!reconnectable(7, &[]));
+        assert!(!reconnectable(7, &[end(8, false)]));
+        assert!(reconnectable(7, &[end(7, false), end(8, true)]));
+        assert!(!reconnectable(7, &[end(7, false), end(7, true)]));
+    }
 
     #[test]
     fn an_older_attempt_leaves_a_newer_one_alone() {

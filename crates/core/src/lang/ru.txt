@@ -976,3 +976,5 @@ Shake to dismiss = Встряхнуть для закрытия
 Clipboard tools with local Ollama = Буфер обмена с локальной Ollama
 Crystal = Кристалл
 Tinted = Тонировка
+Automatically reconnect = Подключать автоматически
+Reconnect every 30 seconds when available. Disconnecting turns Auto off. = Повторяет подключение каждые 30 секунд, если устройство доступно. Отключение выключает авторежим.

@@ -472,6 +472,7 @@ impl App {
             loader: Loader::new(&link),
         };
         let writer = {
+            let _ = to.net.send(net::Cmd::AutoAudio(st.cfg.quick.reconnect_device()));
             let link = link.clone();
             store::Writer::new(move |p| link.send(Msg::NotSaved(p.to_path_buf())))
         };
@@ -3798,6 +3799,9 @@ impl App {
         let now = self.st.cfg.clone();
         if was == now {
             return;
+        }
+        if was.quick.reconnect_audio != now.quick.reconnect_audio {
+            let _ = self.to.net.send(net::Cmd::AutoAudio(now.quick.reconnect_device()));
         }
         if now.general.desktop.unrestricted_ram != was.general.desktop.unrestricted_ram {
             util::resident_budget(!now.general.desktop.unrestricted_ram);

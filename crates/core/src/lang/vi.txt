@@ -980,3 +980,5 @@ Shake to dismiss = Lắc để đóng
 Clipboard tools with local Ollama = Công cụ bảng tạm với Ollama cục bộ
 Crystal = Pha lê
 Tinted = Có màu
+Automatically reconnect = Tự động kết nối lại
+Reconnect every 30 seconds when available. Disconnecting turns Auto off. = Thử kết nối lại mỗi 30 giây khi thiết bị khả dụng. Ngắt kết nối sẽ tắt chế độ Tự động.

@@ -975,3 +975,5 @@ Shake to dismiss = Secouer pour fermer
 Clipboard tools with local Ollama = Presse-papiers avec Ollama en local
 Crystal = Cristal
 Tinted = Teinté
+Automatically reconnect = Reconnecter automatiquement
+Reconnect every 30 seconds when available. Disconnecting turns Auto off. = Tente une reconnexion toutes les 30 secondes si disponible. Déconnecter désactive Auto.

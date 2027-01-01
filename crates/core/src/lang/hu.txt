@@ -976,3 +976,5 @@ Shake to dismiss = Bezárás rázással
 Clipboard tools with local Ollama = Vágólapeszközök helyi Ollamával
 Crystal = Kristály
 Tinted = Színezett
+Automatically reconnect = Automatikus újracsatlakozás
+Reconnect every 30 seconds when available. Disconnecting turns Auto off. = 30 másodpercenként próbál csatlakozni, ha elérhető. A leválasztás kikapcsolja az Auto módot.

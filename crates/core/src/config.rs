@@ -1045,6 +1045,8 @@ pub struct PillCfg {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct QuickCfg {
+    /// Container identity of the paired audio device to reconnect, as hexadecimal.
+    pub reconnect_audio: String,
     /// Target width, height, glyph, caption, gutter and corner radius in logical pixels.
     /// All zeroes preserve the old three/four/five column preference.
     pub dimensions: [u8; 6],
@@ -1062,6 +1064,9 @@ pub struct QuickCfg {
 }
 
 impl QuickCfg {
+    pub fn reconnect_device(&self) -> Option<u128> {
+        u128::from_str_radix(&self.reconnect_audio, 16).ok().filter(|id| *id != 0)
+    }
     pub const SIZES: [[u8; 6]; 4] = [[84, 58, 18, 10, 7, 20], [105, 68, 21, 11, 10, 23], [142, 80, 25, 12, 12, 28], [219, 96, 30, 14, 14, 34]];
     pub const LIMITS: [(u8, u8); 6] = [(64, 220), (54, 112), (14, 34), (10, 16), (4, 20), (8, 56)];
     pub fn dimensions(&self, density: u8) -> [u8; 6] {
@@ -1397,6 +1402,7 @@ impl Default for QuickCfg {
     fn default() -> Self {
         use Tile::*;
         Self {
+            reconnect_audio: String::new(),
             tiles: vec![
                 Network,
                 Bluetooth,

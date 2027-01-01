@@ -261,7 +261,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             PAD * 2.0 + 48.0 + above + 28.0 + (st.plans.len() as f32 * 42.0).min(260.0) + 44.0
         }
     };
-    (W, h.min(ctx.h - 24.0))
+    (W.min(ctx.w - 24.0), h.min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui, q: Quick) {
@@ -794,7 +794,15 @@ fn bluetooth(ui: &mut Ui, mut a: Rect) {
     } else if st.net.devices.is_empty() {
         ui.empty(a, g::BLUETOOTH, tr("No paired devices"), "");
     } else {
-        ui.out.body = Some((a, st.net.devices.len() as f32 * 48.0));
+        ui.out.body = Some((a, st.net.devices.iter().map(bluetooth_height).sum()));
+    }
+}
+
+fn bluetooth_height(d: &Bluetooth) -> f32 {
+    if d.audio && d.container != 0 {
+        82.0
+    } else {
+        48.0
     }
 }
 
@@ -928,7 +936,25 @@ pub fn body(ui: &mut Ui, q: Quick) {
         }
         Quick::Bluetooth => {
             for d in &st.net.devices {
-                let r = a.cut_top(48.0).inset(0.0, 2.0);
+                let mut row = a.cut_top(bluetooth_height(d));
+                let r = row.cut_top(48.0).inset(0.0, 2.0);
+                if d.audio && d.container != 0 {
+                    let id = d.container;
+                    let selected = st.cfg.quick.reconnect_device() == Some(id);
+                    let toggle = row.inset(8.0, 3.0);
+                    let spot = ui.button(
+                        toggle,
+                        None,
+                        tr("Automatically reconnect"),
+                        if selected { Kind::Primary } else { Kind::Normal },
+                        Act::Set(Rc::new(move |c| {
+                            c.quick.reconnect_audio = if selected { String::new() } else { format!("{id:032x}") };
+                        })),
+                    );
+                    spot.role = Role::Toggle(selected);
+                    spot.label = format!("{}: {}", tr("Automatically reconnect"), d.name);
+                    spot.tip = Some(tr("Reconnect every 30 seconds when available. Disconnecting turns Auto off.").into());
+                }
                 let (sub, col) = match st.net.asked(d) {
                     Some(a) if !a.failed => (under_way(a.connect), c.dim),
                     Some(a) => (if a.connect { tr("Could not connect") } else { tr("That did not work") }, c.warn),
@@ -1072,6 +1098,43 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expanded_controls_fit_small_and_scaled_work_areas() {
+        use crate::ui::tests::{state, Easel};
+        let easel = Easel::new();
+        let mut st = state();
+        st.net.bluetooth = Some(true);
+        st.net.devices = vec![Bluetooth { name: "OnePlus Nord Buds 4".into(), container: u128::MAX, audio: true, ..Default::default() }];
+        st.battery = Some(smooth_platform::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: None });
+        st.mode = Some(Mode::Balanced);
+        for (w, h) in [(360., 420.), (640., 480.), (1280., 720.), (1920., 1080.)] {
+            let ctx = Ctx { apps: 0, monitor: 1, w, h };
+            for q in [Quick::Wifi, Quick::Bluetooth, Quick::Sound, Quick::Power, Quick::Vpn, Quick::Tray] {
+                let (pw, ph) = size(&st, ctx, q);
+                assert!(pw <= w - 24. && ph <= h - 24.);
+                let out = easel.draw(&st, ctx, (pw, ph), |ui| draw(ui, q));
+                for s in &out.spots {
+                    assert!(s.r.x >= 0. && s.r.y >= 0. && s.r.right() <= pw && s.r.bottom() <= ph, "{} outside {pw}x{ph}", s.label);
+                }
+                if let Some((area, _)) = out.body {
+                    assert!(area.h >= 0. && area.y >= 0. && area.bottom() <= ph);
+                }
+            }
+        }
+        let ctx = Ctx { apps: 0, monitor: 1, w: 360., h: 420. };
+        let row = easel.draw(&st, ctx, (304., 82.), |ui| body(ui, Quick::Bluetooth));
+        let auto = row.spots.iter().find(|s| matches!(s.role, Role::Toggle(false))).unwrap();
+        if let Act::Set(f) = &auto.act {
+            f(&mut st.cfg);
+        } else {
+            panic!("Auto must persist a setting");
+        }
+        assert_eq!(st.cfg.quick.reconnect_device(), Some(u128::MAX));
+        let saved = smooth_core::config::Config::parse(&st.cfg.text().unwrap());
+        assert_eq!(saved.quick.reconnect_device(), Some(u128::MAX));
+        assert!(row.spots.iter().any(|s| matches!(s.act, Act::Device(_, true))));
+    }
 
     #[test]
     fn every_paired_device_answers_a_click() {

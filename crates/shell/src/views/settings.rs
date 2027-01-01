@@ -471,7 +471,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "home.ring",
         ],
         Page::Buttons => &["quick.dimensions", "quick.labels", "quick.background_layer", "general.density"],
-        Page::Quick => &["quick.tiles", "quick.percent", "quick.all_screens", "quick.chime"],
+        Page::Quick => &["quick.tiles", "quick.percent", "quick.all_screens", "quick.chime", "quick.reconnect_audio"],
         Page::Search => &[
             "search.engine",
             "search.files",
@@ -1144,6 +1144,7 @@ fn buttons(l: &mut List) {
 }
 fn quick(l: &mut List) {
     l.button("Button Size", "Customize the grid, icons and labels", "Customize", Act::Open(What::Settings(Page::Buttons)));
+    l.button(tr("Automatically reconnect"), tr("Reconnect every 30 seconds when available. Disconnecting turns Auto off."), tr("Devices"), Act::Open(What::Quick(Quick::Bluetooth)));
     let st = l.ui.st;
     let there = |t: &Tile, wide| t.wide() == wide && super::quick::useful(st, *t);
     for (wide, title) in [(true, tr("Wide tiles")), (false, tr("Small tiles"))] {

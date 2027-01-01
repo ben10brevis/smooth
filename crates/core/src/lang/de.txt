@@ -975,3 +975,5 @@ Shake to dismiss = Zum Schließen schütteln
 Clipboard tools with local Ollama = Zwischenablage mit lokalem Ollama
 Crystal = Kristall
 Tinted = Getönt
+Automatically reconnect = Automatisch wiederverbinden
+Reconnect every 30 seconds when available. Disconnecting turns Auto off. = Verbindet alle 30 Sekunden, wenn verfügbar. Trennen schaltet Auto aus.

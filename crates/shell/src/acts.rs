@@ -713,6 +713,9 @@ impl App {
                 self.dirty |= topic::NET;
             }
             Act::Device(id, connect) => {
+                if !connect && self.st.cfg.quick.reconnect_device() == Some(id) {
+                    self.set(|c| c.quick.reconnect_audio.clear());
+                }
                 let _ = self.to.net.send(net::Cmd::Ask(id, connect));
             }
             Act::Connect(ssid, ask) => {
