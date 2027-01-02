@@ -598,9 +598,17 @@ impl App {
                 self.dirty |= topic::NOTES;
             }
             Act::NotesClear => {
-                self.to.notes(notify::Cmd::Clear);
-                self.st.notes.clear();
-                self.st.toast = None;
+                self.to.notes(notify::Cmd::Clear(self.st.notes.iter().map(|n| (n.id, n.at)).collect()));
+                self.st.cleared.extend(self.st.notes.drain(..).map(|n| (n.id, n.at)));
+                self.st.live.daily.missed.clear();
+                self.st.unfolded = None;
+                if matches!(self.st.live.selected, Some(crate::activity::Activity::Notice(_))) {
+                    self.st.live.selected = None;
+                }
+                self.dirty |= topic::PILL | topic::VIEW;
+                if !matches!(self.st.toast.as_ref().map(|t| &t.to), Some(To::Timer(_))) {
+                    self.st.toast = None;
+                }
                 self.dirty |= topic::NOTES;
             }
             Act::Choose(a) => {

@@ -52,12 +52,12 @@ pub enum Event {
     /// Everything there is, and which of it is new.
     All(Vec<Note>, Vec<u32>),
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum Cmd {
     Look,
     Live(u32),
     Remove(u32),
-    Clear,
+    Clear(Vec<(u32, i64)>),
     /// Something may have been written.
     Changed,
     /// The end of it. Without this it goes on, even when nobody can ask for anything any more.
@@ -229,13 +229,17 @@ pub(crate) fn watch(tx: Sender<Cmd>) {
 
 // Grouped WhatsApp messages can replace an existing toast. Keep progress updates
 // from other apps quiet, and ignore older snapshots while Windows catches up.
+fn messenger(id: &str) -> bool {
+    let app = id.to_ascii_lowercase();
+    app.contains("whatsapp") || app.contains("telegram")
+}
 fn arrivals(previous: &[Note], current: &[Note]) -> Vec<u32> {
     let old: std::collections::HashMap<_, _> = previous.iter().map(|n| (n.id, n)).collect();
     current
         .iter()
         .filter(|n| {
             let Some(before) = old.get(&n.id) else { return true };
-            n.at >= before.at && n.aumid.to_ascii_lowercase().contains("whatsapp") && (n.title != before.title || n.body != before.body)
+            n.at >= before.at && messenger(&n.aumid) && (n.title != before.title || n.body != before.body)
         })
         .map(|n| n.id)
         .collect()
@@ -282,9 +286,12 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                     }
                     looks.again();
                 }
-                Ok(Cmd::Clear) => {
+                Ok(Cmd::Clear(shown)) => {
                     // `ClearNotifications` finds nothing unless the program was installed as a package.
                     for n in &last {
+                        if !shown.contains(&(n.id, n.at)) {
+                            continue;
+                        }
                         let _ = l.RemoveNotification(n.id);
                         gone.insert(n.id);
                         dismissed.insert(n.id, n.at);
@@ -328,7 +335,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                         if !gone.contains(&id) || dismissed.contains_key(&id) {
                             if let Ok(item) = l.GetNotification(id) {
                                 let known = v.iter().find(|n| n.id == id);
-                                if known.is_none_or(|n| n.aumid.to_ascii_lowercase().contains("whatsapp")) {
+                                if known.is_none_or(|n| messenger(&n.aumid)) {
                                     if let Ok(note) = ask(&item) {
                                         if known.is_none_or(|n| note.at >= n.at && note.body != n.body) && !note.body.is_empty() {
                                             v.retain(|n| n.id != id);
@@ -382,7 +389,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             };
             still_gone(&mut gone, &ids);
             for n in &now {
-                if dismissed.get(&n.id).is_some_and(|t| n.at > *t) && n.aumid.to_ascii_lowercase().contains("whatsapp") {
+                if dismissed.get(&n.id).is_some_and(|t| n.at > *t) {
                     gone.remove(&n.id);
                 }
             }
@@ -427,6 +434,7 @@ mod tests {
         };
         let first = [message("5319275A.WhatsAppDesktop!App", "Hello", 100)];
         let next = [message("5319275A.WhatsAppDesktop!App", "Are you there?", 100)];
+        assert_eq!(arrivals(&[message("Telegram", "Hi", 1)], &[message("Telegram", "Hello", 2)]), [42]);
         assert_eq!(arrivals(&[], &first), [42]);
         assert_eq!(arrivals(&first, &next), [42]);
         assert!(arrivals(&next, &next).is_empty());

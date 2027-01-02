@@ -20,6 +20,9 @@ const EVENT: f32 = 40.0;
 const EVENTS: usize = 4;
 
 fn tabs(st: &State) -> Vec<Tab> {
+    if st.inbox {
+        return vec![Tab::Notes, Tab::Todo];
+    }
     let h = &st.cfg.home;
     [
         (h.stash, Tab::Stash),
@@ -73,7 +76,7 @@ impl Parts {
             // A single list needs no switch above it.
             y += if tabs(st).len() > 1 { 36.0 + 10.0 } else { 0.0 } + list + 10.0;
         }
-        if st.cfg.home.calendar {
+        if st.cfg.home.calendar && !st.inbox {
             y += 34.0 + 22.0 + weeks as f32 * 40.0 + 8.0 + self.events as f32 * EVENT + 8.0 + 40.0 + PAD - 4.0;
         }
         y
@@ -84,7 +87,11 @@ impl Parts {
 fn parts(st: &State, ctx: Ctx) -> Parts {
     let (h, room) = (&st.cfg.home, crate::layout::room(st, ctx));
     let mut p = Parts { media: h.media && st.track.is_some(), timer: h.timer, list: tab(st).map(|_| SHORT), events: 1 };
-    if h.calendar && st.month {
+    if st.inbox {
+        p.media = false;
+        p.timer = false;
+    }
+    if !st.inbox && h.calendar && st.month {
         // As for the longest month, so that nothing comes and goes from one to the next.
         let leaving: [fn(&mut Parts); 3] = [|p| p.list = None, |p| p.timer = false, |p| p.media = false];
         for leave in leaving {
@@ -174,6 +181,7 @@ pub fn draw(ui: &mut Ui) {
                 .map(|t| {
                     let (name, n) = match t {
                         Tab::Stash => (tr("Stash"), 0),
+                        Tab::Todo if st.inbox => ("Reminders", rows(st, Tab::Todo)),
                         Tab::Todo => (tr("To do"), st.todos.iter().filter(|t| !t.done).count()),
                         Tab::Notes => (tr("Notifications"), st.unread()),
                         Tab::Lyrics => (tr("Lyrics"), 0),
@@ -186,7 +194,7 @@ pub fn draw(ui: &mut Ui) {
         }
         let mut list = a.cut_top(height);
         a.cut_top(10.0);
-        if on == Tab::Todo {
+        if on == Tab::Todo && !st.inbox {
             ui.field(list.cut_bottom(36.0), Field::Todo, if st.live.daily.editing { "Quick note · saves on close" } else { tr("Add a to-do") }, Some(g::ADD), 13.0);
             list.cut_bottom(6.0);
         }
@@ -198,6 +206,7 @@ pub fn draw(ui: &mut Ui) {
         if rows == 0 {
             match on {
                 Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
+                Tab::Todo if st.inbox => ui.empty(list, g::CLOCK, "No reminders", "Add a reminder in Calendar"),
                 Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
                 Tab::Notes if st.notes_denied => {
                     ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
@@ -212,7 +221,7 @@ pub fn draw(ui: &mut Ui) {
             ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
         }
     }
-    if st.cfg.home.calendar {
+    if st.cfg.home.calendar && !st.inbox {
         calendar(ui, a, parts.events, None);
     }
 }
@@ -445,6 +454,7 @@ fn timer(ui: &mut Ui, r: Rect) {
 fn rows(st: &State, t: Tab) -> usize {
     match t {
         Tab::Stash => st.stash.items.len(),
+        Tab::Todo if st.inbox => st.own.iter().filter(|e| e.reminder).count(),
         Tab::Todo => st.todos.len(),
         Tab::Lyrics => st.lyrics.as_ref().map_or(0, |l| l.len()),
         Tab::Notes => st.note_rows().len(),
@@ -502,6 +512,17 @@ pub fn body(ui: &mut Ui) {
             let [more, clear] = a.center(a.w.min(340.0), 28.0).columns(2, 8.0)[..] else { return };
             ui.button(more, None, tr("Show everything"), Kind::Quiet, Act::Open(What::Clips));
             ui.button(clear, None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
+        }
+        Tab::Todo if st.inbox => {
+            let mut reminders: Vec<_> = st.own.iter().filter(|e| e.reminder).collect();
+            reminders.sort_by_key(|e| e.start);
+            for e in reminders {
+                let mut r = a.cut_top(h);
+                ui.p.icon(g::CLOCK, r.cut_left(30.), 15., c.accent);
+                let when = format!("{}  {}", smooth_core::date::Date::of(e.start).key(), st.clock(minutes(e.start)));
+                ui.right(&when, r.cut_right(148.), 12., 500, c.dim);
+                ui.text(&e.title, r, 14., 600, c.text);
+            }
         }
         Tab::Todo => {
             for (i, t) in st.todos.iter().enumerate() {
@@ -724,6 +745,19 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn clock_inbox_keeps_reminders_separate() {
+        let mut st = state();
+        st.inbox = true;
+        st.tab = Tab::Notes;
+        st.own = vec![smooth_core::store::OwnEvent { reminder: true, title: "Call".into(), start: st.now + 600 }];
+        assert_eq!(tabs(&st), [Tab::Notes, Tab::Todo]);
+        assert_eq!(rows(&st, Tab::Todo), 1);
+        let ctx = screen(768.);
+        assert!(!parts(&st, ctx).timer);
+        st.tab = Tab::Todo;
+        assert!(Easel::new().draw(&st, ctx, size(&st, ctx), draw).body.is_some());
+    }
     #[test]
     fn many_notifications_do_not_push_the_button_to_clear_them_out_of_sight() {
         let easel = Easel::new();

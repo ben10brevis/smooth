@@ -904,7 +904,8 @@ impl Page {
         let time = cx.motion.bloom();
         let Some(((x, y), (r, q))) = at.zip(self.spot(p).and_then(|s| Some((s.r, s.glow?)))).filter(|_| !time.is_zero()) else { return Ok(()) };
         let c = cx.st.pal.glow;
-        let light = c.alpha((c.a * 3.2).min(0.5));
+        let strength = if self.spot(p).is_some_and(|s| s.tile.is_some()) { 4.6 } else { 3.2 };
+        let light = c.alpha((c.a * strength).min(0.5));
         // Above what is painted, below what moves.
         let (host, above, x, y): (_, Visual, _, _) = match self.part(p) {
             Some(b) => (b.scroller.clone(), b.hover.visual.cast()?, x - b.area.x, y - b.area.y + b.scroll),

@@ -187,7 +187,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
-        Menu::ClockDefault => (0..10)
+        Menu::ClockDefault => (0..11)
             .map(|id| {
                 let name = crate::daily::clock_action(id).0;
                 i(
@@ -203,6 +203,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             })
             .collect(),
         Menu::Clock => (0..9)
+            .chain([10])
             .map(|id| {
                 let (name, act) = crate::daily::clock_action(id);
                 i(g::CLOCK, name, act)

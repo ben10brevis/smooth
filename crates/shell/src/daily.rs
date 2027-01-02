@@ -22,6 +22,7 @@ pub enum Action {
     Minimize,
     Reopen,
     Tasks,
+    Inbox,
     View,
     Dismiss,
 }
@@ -215,6 +216,17 @@ impl App {
                 self.st.month = false;
                 self.open(What::Home, Some(monitor), None);
             }
+            Inbox => {
+                if self.st.inbox && self.panel() == Some(&What::Home) {
+                    self.close(true);
+                    return;
+                }
+                self.st.tab = Tab::Notes;
+                self.st.month = false;
+                self.open_panel(What::Home, Some(monitor), None, true);
+                self.st.live.daily.missed.clear();
+                self.dirty |= topic::ALL;
+            }
             View => {
                 self.st.tab = Tab::Notes;
                 self.st.month = false;
@@ -329,7 +341,7 @@ pub fn removable() -> u32 {
 
 pub fn clock_choice(st: &State) -> u8 {
     match st.cfg.general.everyday.clock {
-        n @ 2..=9 => n,
+        n @ 2..=10 => n,
         _ => u8::from(st.cfg.status.calendar),
     }
 }
@@ -345,7 +357,8 @@ pub fn clock_action(id: u8) -> (&'static str, Act) {
         7 => ("Date and time", Act::Url("ms-settings:dateandtime".into())),
         8 => ("Start", Act::Toggle(What::Start)),
         9 => ("Choose each time", Act::Open(What::Menu(Menu::Clock))),
-        _ => ("Home", Act::Toggle(What::Home)),
+        10 => ("Home", Act::Toggle(What::Home)),
+        _ => ("Alerts & reminders", Act::Daily(Action::Inbox)),
     }
 }
 

@@ -733,6 +733,7 @@ pub struct State {
     pub adapters: Vec<os::stats::Adapter>,
     pub top: Vec<os::stats::Process>,
 
+    pub cleared: std::collections::HashMap<u32, i64>,
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
     /// The sender whose notifications are all listed.
@@ -786,6 +787,7 @@ pub struct State {
     pub timer: Option<Timer>,
 
     // The interface itself.
+    pub inbox: bool,
     pub tab: Tab,
     pub day: Date,
     pub month: bool,
@@ -941,6 +943,7 @@ impl State {
             traffic: Default::default(),
             adapters: vec![],
             top: vec![],
+            cleared: Default::default(),
             notes: vec![],
             notes_denied: false,
             unfolded: None,
@@ -978,6 +981,7 @@ impl State {
             wallpapers: vec![],
             recent: vec![],
             timer: None,
+            inbox: false,
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,

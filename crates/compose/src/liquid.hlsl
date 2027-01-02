@@ -153,12 +153,15 @@ float4 PSMain(VSOut i) : SV_Target {
         if(m>5.5) base*=lerp(.95,.52,dark);
     }
     float density = saturate(uTint.w + (m==2 || m==6 ? .08 : 0));
-    density += (1.0 - density) * uBackdrop.x * smoothstep(0.14,0.96,risk) * 0.36;
+    density += (1.0 - density) * uBackdrop.x * smoothstep(0.14,0.96,risk) * 0.50;
     [branch] if(uAccent.w>=2.0 && uTint.w>0.){
         float3 detail=gDesktop.SampleLevel(gLinear,baseUv,0).rgb;
         float clutter=smoothstep(.04,.38,abs(Lum(detail)-Lum(refr)));
         density+=(1.-density)*clutter*.48;
     }
+    // Keep the light field anchored to the desktop as the panel morphs.
+    float daylight = saturate(1.0 - baseUv.y * .72 - baseUv.x * .28);
+    base += float3(.016,.023,.038) * (daylight - .5);
     float3 underlay = lerp(refr, base, density);
     float3 glass = lerp(underlay, MacGlassFill(base, dark), uTint.x);
     // Constrain the brightest channel, including saturated application colours.

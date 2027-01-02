@@ -724,7 +724,7 @@ pub fn resident_budget(enabled: bool) -> bool {
             return false;
         }
         let &(floor, ceiling, policy) = ORIGINAL.get_or_init(|| (min, max, flags));
-        const LIMIT: usize = 46 * 1024 * 1024;
+        const LIMIT: usize = 25 * 1024 * 1024;
         if policy & QUOTA_LIMITS_HARDWS_MAX_ENABLE.0 != 0 && ceiling <= LIMIT {
             return true;
         }

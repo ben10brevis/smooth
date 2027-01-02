@@ -1269,14 +1269,17 @@ pub fn companion(st: &State, ctx: Ctx) -> Option<(crate::activity::Activity, f32
     if d.joined_pill || d.disable_swipe || !st.can_browse() || st.cfg.bar.edge.upright() || ctx.w < 680. || !matches!(now, Pill::Media | Pill::Live(_) | Pill::Timer | Pill::Agents | Pill::Toast) {
         return None;
     }
-    let a = st.activities().into_iter().filter(|a| a.pill() != now && !matches!(a, Device(_))).min_by_key(|a| match a {
-        Call(_) | Recording(_) | Microphone => 0,
-        Music => 1,
-        Timer => 2,
-        Download | Transfer(_) => 3,
-        _ => 4,
-    })?;
+    let a =
+        st.carousel().into_iter().filter(|a| a.pill() != now && !matches!(a, Device(_)) && !matches!(a,Notice(id) if st.toast.as_ref().is_some_and(|t|t.note.id==*id))).min_by_key(|a| match a {
+            Call(_) | Recording(_) | Microphone => 0,
+            Notice(_) => 1,
+            Music => 2,
+            Timer => 2,
+            Download | Transfer(_) => 3,
+            _ => 4,
+        })?;
     let width = match a {
+        Notice(_) => 68.,
         Music => 72.,
         Timer => 104.,
         _ => 100.,
@@ -1312,6 +1315,12 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
             ui.out.companion = Some((width, gap));
             let (label, _, progress) = activity.detail(st);
             ui.spot(r, &label, r.h / 2., Act::Choose(activity)).tip = Some(label.clone());
+            if matches!(activity, Notice(_)) {
+                ui.p.icon(g::BELL, r.cut_left(34.), 15., c.accent);
+                let count = st.carousel().iter().filter(|a| matches!(a, Notice(_))).count();
+                ui.text(&count.min(99).to_string(), r, 13., 600, c.text);
+                return;
+            }
             let timer = st.timer.as_ref().filter(|_| activity == Timer).map(|t| t.shown());
             let icon = r.cut_left(40.);
             if let Some(v) = timer.as_ref().map(|v| v.1).or(progress) {
@@ -1349,20 +1358,17 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
         let c = f.c;
         for a in st.activities().into_iter().filter(|a| a.pill() != now).take(3) {
             let label = a.detail(st).0;
-            let expanded = st.live.hover == Some(a);
-            let w = if expanded { (f.sh.measure(&label, 12.0, 600, None).0 + 42.).min(180.) } else { 30. };
+            let w = 30.;
             f.add(w, |ui, r| {
                 let mut r = r.center(w, 30.0);
-                ui.plate(r, 15., if expanded { c.accent.alpha(0.18) } else { c.card });
-                ui.spot(r, &label, 15., Act::Choose(a));
+                ui.plate(r, 15., if st.live.hover == Some(a) { c.accent.alpha(0.18) } else { c.card });
+                let action = if matches!(a, crate::activity::Activity::Device(_)) { Act::Toggle(What::Quick(Quick::Bluetooth)) } else { Act::Choose(a) };
+                ui.spot(r, &label, 15., action).tip = Some(label.clone());
                 let badge = r.cut_left(30.);
                 if a == crate::activity::Activity::Music && !st.cfg.general.everyday.hide_eq && st.music().is_some_and(|t| t.playing) {
                     ui.out.wave = Some((badge.center(19., 16.), music_color(st)));
                 } else {
                     ui.p.icon(a.glyph(), badge, 13., if a == crate::activity::Activity::Share { c.warn } else { c.text });
-                }
-                if expanded {
-                    ui.text(&label, r, 12., 600, c.text);
                 }
             });
             f.gap(6.);

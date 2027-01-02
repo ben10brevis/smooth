@@ -1035,7 +1035,7 @@ impl App {
             Tick::Paste => self.go_on_pasting(),
             Tick::Land => self.land(),
             Tick::Banner => {
-                if self.banner.missed() {
+                if self.banner.missed() && !self.st.cfg.hides_banners() {
                     wins::let_banner();
                 }
             }
@@ -1890,7 +1890,7 @@ impl App {
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
             Msg::Windows(wins::Change::Banner) => {
                 self.to.notes(notify::Cmd::Look);
-                if self.banner.shown(Instant::now()) {
+                if self.banner.shown(Instant::now()) && !self.st.cfg.hides_banners() {
                     wins::let_banner();
                 }
                 self.later(Tick::Banner, 2500);
@@ -2928,9 +2928,13 @@ impl App {
 
     /// Open a panel. `from`: what it belongs to; found out when not given.
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
+        self.open_panel(what, monitor, from, false);
+    }
+    pub fn open_panel(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>, inbox: bool) {
         if self.st.in_use.shared && self.st.cfg.alerts.quiet_shared && crate::flow::personal(&what) {
             return;
         }
+        self.st.inbox = inbox;
         if matches!(what, What::Quick(Quick::Main)) && self.st.cfg.look.studio.cascade && self.st.moves() {
             self.st.live.cascade = Some(Instant::now());
             self.after(Tick::Cascade, 16);
@@ -2952,6 +2956,7 @@ impl App {
         });
         let island = match &what {
             What::Widget(i) => *i,
+            What::Home if inbox => Island::Status,
             What::Weather | What::Calendar | What::Quick(_) => Island::Status,
             What::Start if floats(&self.st, &what) => Island::Apps,
             What::Windows(_) => Island::Apps,
@@ -3257,7 +3262,16 @@ impl App {
         }
         match e {
             notify::Event::Denied => self.st.notes_denied = true,
-            notify::Event::All(v, new) => {
+            notify::Event::All(mut v, new) => {
+                // A listener snapshot may already have been posted before Clear reached it.
+                v.retain(|n| self.st.cleared.get(&n.id).is_none_or(|at| n.at > *at));
+                self.st.cleared.retain(|id, _| !v.iter().any(|n| n.id == *id));
+                if self.st.cleared.len() > 512 {
+                    let mut times: Vec<_> = self.st.cleared.values().copied().collect();
+                    times.sort_unstable();
+                    let cutoff = times[times.len() - 512];
+                    self.st.cleared.retain(|_, at| *at >= cutoff);
+                }
                 self.st.notes_denied = false;
                 self.st.notes = v;
                 self.st.live.daily.missed.retain(|id| self.st.notes.iter().any(|n| n.id == *id));

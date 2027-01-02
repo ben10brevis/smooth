@@ -327,7 +327,16 @@ fn wide(ui: &mut Ui, r: Rect, t: Tile, glyph: char, title: &str, sub: &str, on: 
     let mut a = r.inset(11.0, 0.0);
     let i = a.cut_left(36.0).center(36.0, 36.0);
     ui.p.circle(i.cx(), i.cy(), 18.0, if on { c.accent } else { c.track });
-    ui.p.icon(glyph, i, 16.0, if on { c.on_accent } else { c.text });
+    let ink = if on { c.on_accent } else { c.text };
+    if t == Tile::Network && glyph == g::WIFI[4] {
+        let (x, y) = (i.cx(), i.cy() + 6.);
+        ui.p.circle(x, y, 1.75, ink);
+        for radius in [5., 9., 13.] {
+            ui.p.arc(x, y, radius, 2.2, -0.125, 0.125, ink);
+        }
+    } else {
+        ui.p.icon(glyph, i, 18., ink);
+    }
     a.cut_left(10.0);
     if let Some(m) = more {
         let b = a.cut_right(22.0);
@@ -365,7 +374,21 @@ fn small(ui: &mut Ui, r: Rect, t: Tile, glyph: char, label: &str, on: Option<boo
             ui.center(short, name, fitted, 500, ink);
         }
     }
-    ui.p.icon(glyph, area, grid.icon.min(area.h - 2.), ink);
+    let size = grid.icon.min(area.h - 2.);
+    let (x, y) = (area.cx(), area.cy());
+    match t {
+        Tile::Focus => {
+            ui.p.circle(x, y, size * 0.14, ink);
+            ui.p.arc(x, y, size * 0.29, size * 0.085, 0., 1., ink);
+            ui.p.arc(x, y, size * 0.46, size * 0.075, 0.18, 1.08, ink);
+        }
+        Tile::Screenshot => {
+            ui.p.stroke(area.center(size, size * 0.73), size * 0.16, size * 0.085, ink);
+            ui.p.circle(x, y, size * 0.185, ink);
+            ui.p.circle(x + size * 0.34, y - size * 0.22, size * 0.05, ink);
+        }
+        _ => ui.p.icon(glyph, area, size, ink),
+    }
     let s = ui.spot(r, label, radius, act);
     s.tip = Some(label.into());
     s.tile = Some(t);
@@ -540,7 +563,12 @@ fn lens(ui: &Ui, r: Rect, radius: f32, lit: bool) {
         Color::WHITE.alpha(0.64)
     };
     ui.p.fill(r, radius, base);
-    ui.p.fill_gradient(r, radius, &[(0., Color::WHITE.alpha(0.19 * strength)), (0.38, Color::WHITE.alpha(0.025)), (1., Color::BLACK.alpha(0.055))], false);
+    ui.p.fill_gradient(
+        r,
+        radius,
+        &[(0., Color::WHITE.alpha(0.26 * strength)), (0.29, Color::WHITE.alpha(0.035 * strength)), (0.84, Color::BLACK.alpha(0.075)), (1., Color::WHITE.alpha(0.09 * strength))],
+        false,
+    );
     ui.p.stroke(r.inset(0.5, 0.5), radius - 0.5, 1., Color::WHITE.alpha(0.12 + strength * 0.15));
 }
 fn media(ui: &mut Ui, r: Rect) {

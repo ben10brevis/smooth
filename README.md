@@ -1,16 +1,24 @@
 <p align="center"><img src="docs/images/banner.webp" width="100%" alt="The bar over three wallpapers: its glass takes their colours while the pill shows music, a message and the volume"></p>
 <h1 align="center">Smooth (Liquid Glass Edition)</h1>
 <p align="center">A shell for Windows 11: a floating bar of iOS-27 Liquid Water Glass islands, and one pill that grows into whatever you need.</p>
-<p align="center"><a href="https://github.com/ben10brevis/smooth/releases/latest">Download v0.7.3</a> · <a href="https://github.com/ben10brevis/smooth/releases">Releases</a> · <a href="CHANGELOG.md">What is new</a></p>
+<p align="center"><a href="https://github.com/ben10brevis/smooth/releases/latest">Download v0.7.8</a> · <a href="https://github.com/ben10brevis/smooth/releases">Releases</a> · <a href="CHANGELOG.md">What is new</a></p>
 
 ![Home panel and floating bar with iOS-27 Liquid Glass](docs/images/home-liquid-glass.jpg)
 
 Smooth takes the place of the taskbar, the Start menu, Alt+Tab and the quick settings. It is one native program
 written in Rust, drawn by Direct3D 11 and the Windows compositor. No browser engine, no background service, no account.
 
-> **Version 0.7.3** — Built on [fursonek/smooth](https://github.com/fursonek/smooth) with a real-time **iOS-27 Liquid Water Glass** D3D11 shader, Smooth-only live notifications, low-memory optimizations, and upstream bug fixes. `smooth --try` starts it next to the normal taskbar and changes nothing.
+> **Version 0.7.8** — Built on [fursonek/smooth](https://github.com/fursonek/smooth) with a real-time **iOS-27 Liquid Water Glass** D3D11 shader, Smooth-only live notifications, low-memory optimizations, and upstream bug fixes. `smooth --try` starts it next to the normal taskbar and changes nothing.
 
-## Control Center in 0.7.3
+## Everyday controls in 0.7.8
+
+- Click the clock for **Alerts & reminders**. Right-click to reach Calendar, Home or another destination. Change the default in settings. Existing Calendar and alternate shortcuts are preserved.
+- Hover over a device badge to see its name without shifting the bar. Click the Bluetooth badge for device controls.
+- Swipe the pill to browse activities. When a second alert is available, the bell shows the notification count. Clear everything affects notifications and keeps saved reminders.
+- Grant Windows notification access and enable Smooth-only banners for Windows toasts. Apps that draw their own popups can still show them. Trial mode leaves Windows banners alone.
+- **Adaptive memory budget** targets a 25 MiB resident working set for the main process. This excludes private committed memory, GPU allocations and helper processes. Windows can exceed the target. Disable it if you notice paging delays.
+
+## Control Center
 
 Open Quick Settings for media playback, sound output, brightness and Windows controls. Choose the four-square icon or **Settings → Button Size** to preview four sizes, tune dimensions and spacing, and show or hide labels. **Settings → Appearance** controls the Liquid Glass material. Notifications now dismiss immediately without a follow-up popup.
 
@@ -18,7 +26,7 @@ Open Quick Settings for media playback, sound output, brightness and Windows con
 
 Open **Settings → General → Smooth Desktop** for Spaces, Canvas, snap columns, quiet hours and notification diagnostics. Enable Smooth Command to open Start with **Alt + Space**. Search for **Smooth Shelf** to open the clipboard. With notification search enabled, type **notes** followed by a space and a keyword to find current alerts.
 
-## Using the 0.7.3 pill
+## Using the pill
 
 In **Settings → Notifications**, turn on **Live activities**. Hover a compact activity to read it, click to select it, or scroll over the pill to cycle. Short alerts take priority. Turn on **Downloads** to see temporary browser downloads and completed files. Windows taskbar progress supplies percentages and an estimated time when progress advances. Download size and rate come from supported temporary files in the Downloads folder. Battery estimates need at least one minute of observed charging and a percentage increase.
 

@@ -1882,7 +1882,7 @@ fn desktop_tools(l: &mut List) {
     }
     l.section("Performance");
     l.toggle("Adaptive rendering", "Reduce idle backdrop updates", d.adaptive, |c| c.general.desktop.adaptive ^= true);
-    l.toggle("Adaptive memory budget", "Target 46 MiB resident. Disable if Windows pages too often.", !d.unrestricted_ram, |c| c.general.desktop.unrestricted_ram ^= true);
+    l.toggle("Adaptive memory budget", "Target 25 MiB resident. Disable if Windows pages too often.", !d.unrestricted_ram, |c| c.general.desktop.unrestricted_ram ^= true);
     l.toggle("Memory pressure cleanup", "Release cold caches when memory runs low", d.memory, |c| c.general.desktop.memory ^= true);
     l.button("Renderer", &crate::canvas::performance(st), "Trim cache", Act::Flow(Trim));
 }

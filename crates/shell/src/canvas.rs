@@ -386,7 +386,7 @@ pub fn pressure() -> bool {
     unsafe {
         let _ = GetProcessMemoryInfo(GetCurrentProcess(), &mut mem, size_of::<PROCESS_MEMORY_COUNTERS>() as u32);
     }
-    mem.WorkingSetSize >= 41 * 1024 * 1024 || low_memory()
+    mem.WorkingSetSize >= 23 * 1024 * 1024 || low_memory()
 }
 
 pub fn low_memory() -> bool {

@@ -3,6 +3,22 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.8
+
+### Taskbar and notifications
+
+- Click the clock for separate Notifications and Reminders tabs. Right-click for other destinations, including Home.
+- Device badges stay compact on hover. Click the Bluetooth icon to open device controls.
+- A bell and count help you find more alerts while swiping between activities.
+- Clear everything filters out delayed copies of cleared messages and preserves saved reminders. Grouped Telegram chats now follow the same update rules as WhatsApp.
+- Smooth-only mode keeps supported Windows banners hidden after the previous timeout. Notification permission is required. Apps with independent popup windows may still show them.
+
+### Glass and memory
+
+- Glass follows moving panels through the spring transition. Shared surfaces have diagonal reflections and stronger tint over bright backgrounds.
+- Quick Settings has deeper highlights, brighter press feedback and refreshed Wi-Fi, Focus and Screenshot symbols.
+- Adaptive memory budgeting now targets 25 MiB resident for the main process and drops unused large icons sooner. This is a working-set target, not a limit on all memory.
+
 ## 0.7.7
 
 ### Taskbar and Quick Settings

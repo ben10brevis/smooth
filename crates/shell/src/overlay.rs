@@ -1637,7 +1637,17 @@ impl Overlay {
             if let Some(eng) = &self.liquid {
                 let companion = self.bar.iter().find(|(i, s)| *i == Island::Pill && matches!(s.what, What::Island(_))).and_then(|(_, s)| s.page.out.companion);
                 let split = self.seam.sample(now, companion, self.scale);
-                if self.seam.start.is_some() {
+                // Keep the shader sampling in step with compositor springs even if the
+                // desktop is static. Stop scheduling as soon as geometry settles.
+                let moving = self
+                    .bar
+                    .iter()
+                    .map(|(_, s)| s)
+                    .chain([&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.cargo].into_iter().flatten())
+                    .chain(self.leaving.iter().map(|(s, _)| s))
+                    .any(|s| !s.glass.settled(now))
+                    || self.band.iter().chain(&self.joins).any(|g| !g.settled(now));
+                if moving || self.seam.start.is_some() {
                     schedule(&mut next, Some(now + self.glass_interval));
                 }
                 let idle = self.adaptive

@@ -183,8 +183,8 @@ impl App {
         let pressure = budget && crate::canvas::pressure();
         if budget || self.st.cfg.general.everyday.trim {
             let mut cache = self.st.icons.borrow_mut();
-            cache.retain(|k, v| !k.starts_with("preview:") && (!pressure || k.starts_with("tray:") || v.as_ref().is_none_or(|img| img.bgra.len() <= 64 * 1024 || std::rc::Rc::strong_count(img) > 1)));
-            if cache.capacity() > cache.len() * 3 + 128 {
+            cache.retain(|k, v| !k.starts_with("preview:") && (!pressure || k.starts_with("tray:") || v.as_ref().is_none_or(|img| img.bgra.len() <= 16 * 1024 || std::rc::Rc::strong_count(img) > 1)));
+            if cache.capacity() > cache.len() * 2 + 64 {
                 cache.shrink_to_fit();
             }
         }
